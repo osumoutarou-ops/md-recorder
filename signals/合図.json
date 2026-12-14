@@ -1,0 +1,448 @@
+{
+  "version": 1,
+  "threshold": 0.8,
+  "templates": [
+    {
+      "kind": "start",
+      "name": "トレーニング開始",
+      "result": "training",
+      "rect": [
+        0.25982,
+        0.31047,
+        0.7428,
+        0.6907
+      ],
+      "wide": null,
+      "file": "start_20261212_144620.png"
+    },
+    {
+      "kind": "start",
+      "name": "開始の合図",
+      "result": null,
+      "rect": [
+        0.08246,
+        0.2686,
+        0.95288,
+        0.71163
+      ],
+      "wide": null,
+      "file": "start_20261212_144700.png"
+    },
+    {
+      "kind": "start",
+      "name": "開始の合図",
+      "result": null,
+      "rect": [
+        0.31414,
+        0.44302,
+        0.69699,
+        0.55698
+      ],
+      "wide": null,
+      "file": "start_20261212_144720.png"
+    },
+    {
+      "kind": "end",
+      "name": "LOSE",
+      "result": "lose",
+      "rect": [
+        0.33115,
+        0.4,
+        0.66558,
+        0.5814
+      ],
+      "wide": null,
+      "file": "end_20261212_144847.png"
+    },
+    {
+      "kind": "end",
+      "name": "WIN",
+      "result": "win",
+      "rect": [
+        0.0962,
+        0.38372,
+        0.89791,
+        0.61512
+      ],
+      "wide": null,
+      "file": "end_20261212_144903.png"
+    },
+    {
+      "kind": "end",
+      "name": "リプレイ終了",
+      "result": null,
+      "rect": [
+        0.09948,
+        0.36977,
+        0.91165,
+        0.61395
+      ],
+      "wide": null,
+      "file": "end_20261212_145007.png"
+    },
+    {
+      "kind": "start",
+      "name": "開始の合図",
+      "result": null,
+      "rect": [
+        0.06741,
+        0.26628,
+        0.96335,
+        0.71628
+      ],
+      "wide": null,
+      "file": "start_20261212_145020.png"
+    },
+    {
+      "kind": "end",
+      "name": "終わりの合図",
+      "result": null,
+      "rect": [
+        0.63482,
+        0.77326,
+        0.8822,
+        0.84767
+      ],
+      "wide": null,
+      "file": "end_20261212_145408.png"
+    },
+    {
+      "kind": "end",
+      "name": "終わりの合図",
+      "result": null,
+      "rect": [
+        0.64005,
+        0.77558,
+        0.8822,
+        0.85233
+      ],
+      "wide": null,
+      "file": "end_20261212_145427.png"
+    },
+    {
+      "kind": "end",
+      "name": "終わりの合図",
+      "result": null,
+      "rect": [
+        0.92212,
+        0.01744,
+        0.99215,
+        0.09767
+      ],
+      "wide": null,
+      "file": "end_20261212_145438.png"
+    },
+    {
+      "kind": "turn",
+      "name": "コイントス負けの画面",
+      "result": "lose",
+      "rect": [
+        0.3377,
+        0.61279,
+        0.65903,
+        0.71628
+      ],
+      "wide": null,
+      "file": "turn_20261212_180741.png"
+    },
+    {
+      "kind": "turn",
+      "name": "コイントス勝ちの画面",
+      "result": "win",
+      "rect": [
+        0.35864,
+        0.61279,
+        0.62238,
+        0.71395
+      ],
+      "wide": null,
+      "file": "turn_20261212_180803.png"
+    },
+    {
+      "kind": "mode",
+      "name": "DCの画面",
+      "result": "dc",
+      "rect": [
+        0.05628,
+        0.03837,
+        0.20615,
+        0.08372
+      ],
+      "wide": null,
+      "file": "mode_20261212_180820.png"
+    },
+    {
+      "kind": "mode",
+      "name": "ランクの画面",
+      "result": "rank",
+      "rect": [
+        0.05432,
+        0.03605,
+        0.15838,
+        0.09535
+      ],
+      "wide": null,
+      "file": "mode_20261212_180833.png"
+    },
+    {
+      "kind": "end",
+      "name": "リプレイ終了",
+      "result": "replay",
+      "rect": [
+        0.42277,
+        0.36047,
+        0.57264,
+        0.42326
+      ],
+      "wide": null,
+      "file": "end_20261212_183322.png"
+    },
+    {
+      "kind": "start",
+      "name": "トレーニング開始",
+      "result": "training",
+      "rect": [
+        0.46924,
+        0.45233,
+        0.53076,
+        0.4907
+      ],
+      "wide": null,
+      "file": "start_20261212_185018.png"
+    },
+    {
+      "kind": "start",
+      "name": "リプレイ再生開始",
+      "result": "replay",
+      "rect": [
+        0.46401,
+        0.25581,
+        0.53599,
+        0.29884
+      ],
+      "wide": null,
+      "file": "start_20261212_185532.png"
+    },
+    {
+      "kind": "order",
+      "name": "後攻の画面",
+      "result": "second",
+      "rect": [
+        0.40129,
+        0.63934,
+        0.58948,
+        0.69672
+      ],
+      "wide": null,
+      "file": "order_20261212_193206.png"
+    },
+    {
+      "kind": "end",
+      "name": "LOSE",
+      "result": "lose",
+      "rect": [
+        0.33303,
+        0.41967,
+        0.65683,
+        0.58197
+      ],
+      "wide": null,
+      "file": "end_20261212_195708.png"
+    },
+    {
+      "kind": "end",
+      "name": "LOSE",
+      "result": "lose",
+      "rect": [
+        0.44926,
+        0.65574,
+        0.54797,
+        0.69672
+      ],
+      "wide": null,
+      "file": "end_20261212_200341.png"
+    },
+    {
+      "kind": "end",
+      "name": "WIN",
+      "result": "win",
+      "rect": [
+        0.10055,
+        0.38852,
+        0.89852,
+        0.61803
+      ],
+      "wide": null,
+      "file": "end_20261212_203424.png"
+    },
+    {
+      "kind": "end",
+      "name": "WIN",
+      "result": "win",
+      "rect": [
+        0.42989,
+        0.6541,
+        0.56919,
+        0.69344
+      ],
+      "wide": null,
+      "file": "end_20261212_203434.png"
+    },
+    {
+      "kind": "start",
+      "name": "リプレイ再生開始",
+      "result": "replay",
+      "rect": [
+        0.46033,
+        0.34098,
+        0.54059,
+        0.38033
+      ],
+      "wide": null,
+      "file": "start_20261212_204006.png"
+    },
+    {
+      "kind": "order",
+      "name": "先攻の画面",
+      "result": "first",
+      "rect": [
+        0.40037,
+        0.63934,
+        0.59133,
+        0.69016
+      ],
+      "wide": null,
+      "file": "order_20261212_211812.png"
+    },
+    {
+      "kind": "order",
+      "name": "先攻の画面",
+      "result": "first",
+      "rect": [
+        0.40867,
+        0.47705,
+        0.5821,
+        0.52459
+      ],
+      "wide": null,
+      "file": "order_20261212_211944.png"
+    },
+    {
+      "kind": "order",
+      "name": "後攻の画面",
+      "result": "second",
+      "rect": [
+        0.41144,
+        0.45738,
+        0.58487,
+        0.53443
+      ],
+      "wide": null,
+      "file": "order_20261212_212050.png"
+    },
+    {
+      "kind": "final",
+      "name": "FINAL BLOW",
+      "result": null,
+      "rect": [
+        0.05074,
+        0.41311,
+        0.0941,
+        0.80328
+      ],
+      "wide": null,
+      "file": "final_20261213_025352.png"
+    },
+    {
+      "kind": "mode",
+      "name": "イベント",
+      "result": "event",
+      "rect": [
+        0.05904,
+        0.03934,
+        0.20756,
+        0.06885
+      ],
+      "wide": true,
+      "file": "mode_20261213_044647.png"
+    },
+    {
+      "kind": "mode",
+      "name": "イベント",
+      "result": "event",
+      "rect": [
+        0.05607,
+        0.03607,
+        0.24632,
+        0.08033
+      ],
+      "wide": true,
+      "file": "mode_20261213_044659.png"
+    },
+    {
+      "kind": "mode",
+      "name": "イベント",
+      "result": "event",
+      "rect": [
+        0.15235,
+        0.04426,
+        0.20591,
+        0.07705
+      ],
+      "wide": true,
+      "file": "mode_20261213_044720.png"
+    },
+    {
+      "kind": "mode",
+      "name": "レート戦",
+      "result": "rank",
+      "rect": [
+        0.05638,
+        0.03934,
+        0.12754,
+        0.08361
+      ],
+      "wide": true,
+      "file": "mode_20261213_044731.png"
+    },
+    {
+      "kind": "mode",
+      "name": "ルームマッチ",
+      "result": "room",
+      "rect": [
+        0.06089,
+        0.03934,
+        0.15314,
+        0.07869
+      ],
+      "wide": null,
+      "file": "mode_20261214_172004.png"
+    },
+    {
+      "kind": "start",
+      "name": "リプレイ再生開始",
+      "result": "replay",
+      "rect": [
+        0.4631,
+        0.34426,
+        0.53875,
+        0.38033
+      ],
+      "wide": null,
+      "file": "start_20261214_172425.png"
+    },
+    {
+      "kind": "start",
+      "name": "トレーニング開始",
+      "result": "training",
+      "rect": [
+        0.51384,
+        0.65082,
+        0.70664,
+        0.68197
+      ],
+      "wide": null,
+      "file": "start_20261214_172506.png"
+    }
+  ]
+}

@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 22:15"
+APP_VERSION = "2026-12-14 22:20"
 UPDATE_URL = "https://raw.githubusercontent.com/osumoutarou-ops/md-recorder/refs/heads/main/md_recorder.pyw"  # 新しい版を取りに行く場所
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 SUB_DIR = "中身"  # MD録画.bat 以外は、このフォルダにまとめる
@@ -701,7 +701,8 @@ def load_bundled_signals(conf):
         # 同じフォルダにあるのでコピーはいらない：一覧だけ作る
         for e in preset.get("templates", []):
             if os.path.exists(os.path.join(TPL_DIR, os.path.basename(e["file"]))):
-                conf["templates"].append(dict({k: e.get(k) for k in SIGNAL_KEYS}, file=os.path.basename(e["file"])))
+                conf["templates"].append(dict({k: e.get(k) for k in SIGNAL_KEYS}, file=os.path.basename(e["file"]),
+                                              shared=True))  # 配られた合図（あとで配る人の変更に合わせる）
         if preset.get("threshold"):
             conf["threshold"] = preset["threshold"]
         conf["templates_imported"] = True
@@ -914,6 +915,67 @@ def check_update(conf):
     except Exception:
         log("更新を確認できません: " + traceback.format_exc(limit=1))
         return None
+
+
+OWNER_MARK = os.path.join(APP_DIR, "配る人.txt")  # このファイルがあるパソコンは「配る人」（合図を取りに行かない）
+
+
+def fetch_signals():
+    """GitHub に置いた合図（signals/合図.json と画像）を取ってくる。
+    返り値：(一覧, {ファイル名: 画像のバイト}) か None"""
+    if not UPDATE_URL or os.path.exists(OWNER_MARK):
+        return None
+    base = UPDATE_URL.rsplit("/", 1)[0] + "/signals/"
+    try:
+        def get(name):
+            req = urllib.request.Request(base + urllib.request.quote(name),
+                                         headers={"User-Agent": "MDRecorder", "Cache-Control": "no-cache"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return r.read()
+        remote = json.loads(get(PRESET_NAME).decode("utf-8-sig"))
+        have = {os.path.basename(e.get("file", "")) for e in remote.get("templates", [])}
+        imgs = {}
+        for fn in have:
+            if fn and not os.path.exists(os.path.join(TPL_DIR, fn)):
+                imgs[fn] = get(fn)
+        return remote, imgs
+    except Exception:
+        log("合図の更新を確認できません: " + traceback.format_exc(limit=1))
+        return None
+
+
+def merge_signals(conf, remote, imgs):
+    """取ってきた合図を自分の合図にまぜる。
+    配る人が足した合図は足して、配る人が消した合図（前に配られたもの）は消す。自分で登録した合図はそのまま。
+    変わった数を返す"""
+    os.makedirs(TPL_DIR, exist_ok=True)
+    for fn, data in imgs.items():
+        with open(os.path.join(TPL_DIR, os.path.basename(fn)), "wb") as f:
+            f.write(data)
+    rlist = [e for e in remote.get("templates", []) if e.get("file")]
+    rfiles = {os.path.basename(e["file"]): e for e in rlist}
+    mine = conf.setdefault("templates", [])
+    changed = 0
+    keep = []
+    for e in mine:
+        fn = os.path.basename(e.get("file", ""))
+        if fn in rfiles:
+            r = rfiles[fn]
+            new = dict(e, **{k: r.get(k) for k in SIGNAL_KEYS}, shared=True)
+            if new != e:
+                changed += 1
+            keep.append(new)
+        elif e.get("shared"):
+            changed += 1  # 配る人が消した合図
+        else:
+            keep.append(e)  # 自分で登録した合図
+    have = {os.path.basename(e.get("file", "")) for e in keep}
+    for fn, r in rfiles.items():
+        if fn not in have and os.path.exists(os.path.join(TPL_DIR, fn)):
+            keep.append(dict({k: r.get(k) for k in SIGNAL_KEYS}, file=fn, shared=True))
+            changed += 1
+    conf["templates"] = keep
+    return changed
 
 
 def is_archived(r):
@@ -3860,6 +3922,9 @@ class App:
         def run():
             r = check_update(self.conf)
             self.inbox.put(("update", r, manual))
+            sig = fetch_signals()  # 合図も新しくなっていないか
+            if sig:
+                self.inbox.put(("signals", sig))
         threading.Thread(target=run, daemon=True).start()
 
     def on_ht_toggle(self):
@@ -4362,6 +4427,15 @@ class App:
         k = m[0]
         if True:
             if True:
+                if k == "signals":
+                    n = merge_signals(self.conf, *m[1])
+                    if n:
+                        save_conf(self.conf)
+                        self.refresh_tpls()
+                        self.watcher.cmds.put(("reload",))
+                        log(f"合図を新しくしました（{n}個かわりました）")
+                        self.sub.config(text=f"🆕 試合の合図が新しくなりました（{n}個）")
+                    return
                 if k == "update":
                     if m[1]:
                         self.sub.config(text=f"🆕 新しい版（{m[1]}）が届きました。ゲームをしていないときに自動で再起動します")
