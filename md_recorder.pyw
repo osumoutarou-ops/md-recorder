@@ -50,10 +50,11 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-15 00:03"
+APP_VERSION = "2026-12-15 00:10"
 HANDTRAPS = ["増G", "ドロバ", "うらら", "わらし", "うさぎ", "しぐれ", "マグナ",  # 誘発タグのボタン（3文字でそろえる）
              "ヴェーラ", "無限泡", "ニビル", "フワロス", "プルリア", "ガンマ", "抹殺",
              "インパ", "パージ", "ドミズパ", "DDク", "墓守看"]  # 抹殺〜ドミズパ＝魔法・罠
+HT_NONE = "なし"  # 誘発を1枚も見なかった試合（空＝記録していない、とは分けて考える）
 HT_OLD = {"増殖G": "増G", "ヴェラ": "ヴェーラ", "クロウ": "DDク", "看視者": "墓守看", "墓森看": "墓守看"}  # 前の名前 → 今の名前
 # 増G＝増殖するG／マグナ＝深淵の獣マグナムート／墓守看＝墓守の看視者／抹殺＝抹殺の指名者／うらら＝灰流うらら／わらし＝屋敷わらし／
 # うさぎ＝幽鬼うさぎ／ヴェーラ＝エフェクト・ヴェーラー／ニビル＝原始生命態ニビル／無限泡＝無限泡影／しぐれ＝朔夜しぐれ／
@@ -1462,8 +1463,27 @@ def tally(rows):
 
 
 def ht_tags(r):
-    """その試合の誘発タグ（前の名前は今の名前にそろえる）"""
-    return [HT_OLD.get(t, t) for t in (r.get("誘発") or "").split("・") if t]
+    """その試合の誘発タグ（前の名前は今の名前にそろえる。「なし」はふくめない）"""
+    return [HT_OLD.get(t, t) for t in (r.get("誘発") or "").split("・") if t and t != HT_NONE]
+
+
+def ht_recorded(r):
+    """誘発を記録した試合か（誘発をつけた or 「なし」を押した）。空は記録していない（記録忘れ）"""
+    return bool((r.get("誘発") or "").strip())
+
+
+def ht_toggle_list(tags, name):
+    """誘発タグをつける／はずす。「なし」を押すとほかは消え、ほかを押すと「なし」は消える"""
+    tags = list(tags)
+    if name in tags:
+        tags.remove(name)
+    elif name == HT_NONE:
+        tags = [HT_NONE]
+    else:
+        tags = [t for t in tags if t != HT_NONE] + [name]
+    order = HANDTRAPS + [HT_NONE]
+    tags.sort(key=lambda t: order.index(t) if t in order else 99)
+    return tags
 
 
 def tally_text(rows):
@@ -2775,8 +2795,9 @@ class ResultsWindow(tk.Toplevel):
         self.ht_tree.bind("<ButtonRelease-1>", self.on_ht_click)
         hn = tk.Frame(hf)
         hn.pack(side="left", fill="y", padx=(10, 0))
-        tk.Label(hn, text="割合＝試合のうち、その誘発を見た試合の割合\n"
+        tk.Label(hn, text="割合＝誘発を記録した試合（「なし」もふくむ）のうち、\n　　　その誘発を見た試合の割合\n"
                           "差＝その誘発があった試合の勝率 −\n　　なかった試合の勝率（緑＝勝ちやすい・赤＝負けやすい）\n"
+                          "誘発を記録していない試合（記録忘れ）は数えません\n"
                           "期間・デッキ・モードなど上の絞りこみに合わせて数えます",
                  fg="#666", justify="left", anchor="nw").pack(anchor="nw")
         self.btn_ht_clear = tk.Button(hn, text="誘発の絞りこみを外す", command=lambda: self.pick_ht(None))
@@ -2913,15 +2934,18 @@ class ResultsWindow(tk.Toplevel):
         if not self.ht_panel.winfo_manager():
             self.ht_panel.pack(fill="x", padx=10, pady=(0, 6), before=self._lf_list)
         games = [r for r in rows if not is_replay(r)]
-        tagged = [r for r in games if ht_tags(r)]
+        rec = [r for r in games if ht_recorded(r)]  # 誘発を記録した試合（「なし」もふくむ）
+        tagged = [r for r in rec if ht_tags(r)]
+        none_ = [r for r in rec if not ht_tags(r)]
+        unrec = [r for r in games if not ht_recorded(r)]
         self.ht_tree.delete(*self.ht_tree.get_children())
-        if not tagged:
-            self.lbl_ht_sum.config(text="この絞りこみの試合には、まだ誘発タグがついていません（直前の試合や今の試合の「🏷」ボタンでつけられます）")
+        if not rec:
+            self.lbl_ht_sum.config(text="この絞りこみの試合には、まだ誘発を記録していません（直前の試合や今の試合の「🏷」ボタンでつけられます。見なかったときは「なし」）")
             self.btn_ht_clear.pack_forget()
             return
-        notag = [r for r in games if not ht_tags(r)]
-        self.lbl_ht_sum.config(text=f"誘発をつけた試合：{len(tagged)}試合　{tally_text(tagged)}　／　"
-                                    f"誘発をつけていない試合：{len(notag)}試合　{tally_text(notag)}")
+        self.lbl_ht_sum.config(text=f"誘発あり：{len(tagged)}試合　{tally_text(tagged)}　／　"
+                                    f"誘発なし：{len(none_)}試合　{tally_text(none_)}　／　"
+                                    f"記録していない：{len(unrec)}試合（分析には数えない）")
         order = list(HANDTRAPS)
         counts = {}
         for r in tagged:
@@ -2934,7 +2958,7 @@ class ResultsWindow(tk.Toplevel):
             return (w / (w + l) * 100) if (w + l) else None
         for t in names:
             with_ = [r for r in tagged if t in ht_tags(r)]
-            without = [r for r in games if t not in ht_tags(r)]  # 誘発をつけていない試合もふくむ
+            without = [r for r in rec if t not in ht_tags(r)]  # 「なし」の試合もふくむ（記録していない試合は数えない）
             w, l, d, rate = tally(with_)
             a, b = pct(with_), pct(without)
             diff = f"{a - b:+.0f}" if a is not None and b is not None else "-"
@@ -2944,7 +2968,7 @@ class ResultsWindow(tk.Toplevel):
             if t == self.ht_pick:
                 tags.append("pick")
             self.ht_tree.insert("", "end", iid="ht_" + t, tags=tuple(tags), values=(
-                t, len(with_), f"{len(with_) / len(games) * 100:.0f}%", f"{w}勝{l}敗" + (f"{d}分" if d else ""),
+                t, len(with_), f"{len(with_) / len(rec) * 100:.0f}%", f"{w}勝{l}敗" + (f"{d}分" if d else ""),
                 rate, f"{b:.0f}%" if b is not None else "-", diff))
         if self.ht_pick:
             self.btn_ht_clear.pack(anchor="w", pady=(6, 0))
@@ -4098,8 +4122,9 @@ class App:
         htg = tk.Frame(row)
         htg.pack(side="left", padx=(6, 0))
         btns = {}
-        per = (len(HANDTRAPS) + 1) // 2  # 1行に入れる数（2行になるように）
-        for i, name in enumerate(HANDTRAPS):  # ボタンはソフトに書きこんだ一覧（更新で増える）
+        names_ = HANDTRAPS + [HT_NONE]  # 最後に「なし」
+        per = (len(names_) + 1) // 2  # 1行に入れる数（2行になるように）
+        for i, name in enumerate(names_):  # ボタンはソフトに書きこんだ一覧（更新で増える）
             b = tk.Button(htg, text=name, width=5, relief="raised", bg="#f0f0f0", command=lambda n=name: cmd(n))
             b.grid(row=i // per, column=i % per, padx=(0, 3), pady=(0, 3))
             btns[name] = b
@@ -4121,10 +4146,7 @@ class App:
 
     def toggle_cur_ht(self, name):
         """今の試合の誘発タグをつける／はずす"""
-        if name in self.cur_ht:
-            self.cur_ht.remove(name)
-        else:
-            self.cur_ht.append(name)
+        self.cur_ht = ht_toggle_list(self.cur_ht, name)
         self.paint_ht(self.cur_ht_btns, set(self.cur_ht))
 
     def toggle_ht(self, name):
@@ -4134,13 +4156,7 @@ class App:
             return
         tgt = find_row(rows, getattr(self, "last_key", None)) or rows[-1]
         tags = [HT_OLD.get(t, t) for t in (tgt.get("誘発") or "").split("・") if t]
-        if name in tags:
-            tags.remove(name)
-        else:
-            tags.append(name)
-        order = list(HANDTRAPS)
-        tags.sort(key=lambda t: order.index(t) if t in order else 99)
-        tgt["誘発"] = "・".join(tags)
+        tgt["誘発"] = "・".join(ht_toggle_list(tags, name))
         write_results(rows)
         write_result_note(self.conf, rows)
         self.show_ht(tgt)
