@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 22:55"
+APP_VERSION = "2026-12-14 22:57"
 HANDTRAPS = ["増G", "ドロバ", "マグナ", "墓守看", "抹殺", "うらら", "わらし",  # 誘発タグのボタン（3文字でそろえる）
              "うさぎ", "ヴェーラ", "ニビル", "無限泡", "しぐれ", "DDク", "ガンマ",
              "パージ", "インパ", "ドミズパ", "フワロス", "プルリア"]
@@ -3543,13 +3543,14 @@ class App:
         self.lbl_ht = tk.Label(self.l_ht, text="🏷 誘発", font=("Yu Gothic UI", 10))  # 試合中は「今の試合」の誘発になる
         self.lbl_ht.pack(side="left", anchor="n", pady=(3, 0))
         self.cur_ht = None  # 試合中だけ：今の試合の誘発タグ（試合が終わったらその試合に記録）
-        htg = tk.Frame(self.l_ht)  # ボタンは7こずつ折りかえして並べる
+        htg = tk.Frame(self.l_ht)  # ボタンは2行に並べる
         htg.pack(side="left", padx=(6, 0))
         self.ht_btns = {}
         for i, name in enumerate(HANDTRAPS):  # ボタンはソフトに書きこんだ一覧（更新で増える）
-            b = tk.Button(htg, text=name, width=6, relief="raised", bg="#f0f0f0",
+            b = tk.Button(htg, text=name, width=5, relief="raised", bg="#f0f0f0",
                           command=lambda n=name: self.toggle_ht(n))
-            b.grid(row=i // 7, column=i % 7, padx=(0, 4), pady=(0, 3))
+            per = (len(HANDTRAPS) + 1) // 2  # 1行に入れる数（2行になるように）
+            b.grid(row=i // per, column=i % per, padx=(0, 3), pady=(0, 3))
             self.ht_btns[name] = b
         self.add_tip(self.l_ht, "直前の試合で見た（使われた）誘発を押す。もう一度押すと消える")
         lb_ = tk.Frame(lf_last)
