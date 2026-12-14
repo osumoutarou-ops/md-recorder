@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 23:58"
+APP_VERSION = "2026-12-15 00:03"
 HANDTRAPS = ["増G", "ドロバ", "うらら", "わらし", "うさぎ", "しぐれ", "マグナ",  # 誘発タグのボタン（3文字でそろえる）
              "ヴェーラ", "無限泡", "ニビル", "フワロス", "プルリア", "ガンマ", "抹殺",
              "インパ", "パージ", "ドミズパ", "DDク", "墓守看"]  # 抹殺〜ドミズパ＝魔法・罠
@@ -2733,8 +2733,6 @@ class ResultsWindow(tk.Toplevel):
         self.cb_opp.pack(side="left", padx=4)
         self.cb_opp.bind("<<ComboboxSelected>>", lambda e: self.refresh())
         self.v_ht_an = tk.BooleanVar(value=bool(app.conf.get("results_ht_analysis", False)))
-        self.chk_ht_an = tk.Checkbutton(top, text="🏷 誘発を分析", variable=self.v_ht_an, command=self.on_ht_analysis)
-        self.chk_ht_an.pack(side="left", padx=(12, 0))
         self.ht_pick = None  # 分析の表で選んだ誘発（その誘発があった試合だけ一覧に出す）
         self.v_show_arc = tk.BooleanVar(value=False)  # チェックは下の「📦 アーカイブ／戻す」のとなり
         self.v_kind = tk.StringVar(value="すべて")  # 「種類」の絞りこみはモードと同じなので画面には出さない
@@ -2745,7 +2743,11 @@ class ResultsWindow(tk.Toplevel):
         self.stats_tbl = tk.Frame(self)
         self.stats_tbl.pack(fill="x", padx=12, pady=(2, 0))
         self.lbl_small = tk.Label(self, text="", font=("Yu Gothic UI", 9), anchor="w", justify="left", fg="#777")
-        tk.Label(self, text="直近の結果（左が新しい → 右が古い）", fg="#666", anchor="w").pack(fill="x", padx=12, pady=(6, 0))
+        sr_ = tk.Frame(self)
+        sr_.pack(fill="x", padx=12, pady=(6, 0))
+        tk.Label(sr_, text="直近の結果（左が新しい → 右が古い）", fg="#666", anchor="w").pack(side="left")
+        self.chk_ht_an = tk.Checkbutton(sr_, text="🏷 誘発を分析", variable=self.v_ht_an, command=self.on_ht_analysis)
+        self.chk_ht_an.pack(side="right")  # 上の絞りこみの行だと見切れるので、ここに置く
         self.cv = tk.Canvas(self, height=34, highlightthickness=0, bg=self.cget("bg"))
         self.cv.pack(fill="x", padx=12, pady=(2, 6))
         self.cv.bind("<Configure>", lambda e: self.draw_streak())
