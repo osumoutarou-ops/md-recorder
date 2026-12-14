@@ -50,8 +50,8 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 22:27"
-HANDTRAPS = ["増殖G", "ドロバ", "マグナ", "看視者"]  # 誘発タグのボタン（3文字でそろえる）。マグナ＝深淵の獣マグナムート、看視者＝墓森の看視者
+APP_VERSION = "2026-12-14 22:29"
+HANDTRAPS = ["増殖G", "ドロバ", "マグナ", "看視者", "抹殺"]  # 誘発タグのボタン（3文字でそろえる）。マグナ＝深淵の獣マグナムート、看視者＝墓森の看視者、抹殺＝抹殺の指名者
 UPDATE_URL = "https://raw.githubusercontent.com/osumoutarou-ops/md-recorder/refs/heads/main/md_recorder.pyw"  # 新しい版を取りに行く場所
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 SUB_DIR = "中身"  # MD録画.bat 以外は、このフォルダにまとめる
