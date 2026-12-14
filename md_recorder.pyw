@@ -50,7 +50,8 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 22:20"
+APP_VERSION = "2026-12-14 22:25"
+HANDTRAPS = ["増殖G", "ドロバ", "マグナ"]  # 誘発タグのボタン（3文字でそろえる）。マグナ＝深淵の獣マグナムート
 UPDATE_URL = "https://raw.githubusercontent.com/osumoutarou-ops/md-recorder/refs/heads/main/md_recorder.pyw"  # 新しい版を取りに行く場所
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 SUB_DIR = "中身"  # MD録画.bat 以外は、このフォルダにまとめる
@@ -230,7 +231,7 @@ DEFAULT_CONF = {
     "rec_training": True,  # トレモも録画する
     "results_autoclose": True,  # 戦績画面は、ほかをクリックしたら閉じる
     "handtrap_tags": False,     # 誘発タグを使う（使いたい人だけ）
-    "handtraps": ["増殖G", "ドロバ"],  # 誘発タグのボタン（3文字でそろえる）
+    "handtraps": HANDTRAPS,  # 誘発タグのボタン（3文字でそろえる）
     "max_gb": 100,         # 保存先の動画の合計の上限（GB）。0（空）は上限なし
     "rec_rank": True,      # ランクを録画する（しないときは戦績だけ）
     "rec_dc": True,        # DCを録画する（しないときは戦績だけ）
@@ -3533,7 +3534,7 @@ class App:
         self.l_ht = tk.Frame(lf_last)  # 誘発タグのボタン（「誘発タグを使う」のときだけ出す）
         tk.Label(self.l_ht, text="🏷 誘発", font=("Yu Gothic UI", 10)).pack(side="left")
         self.ht_btns = {}
-        for name in self.conf.get("handtraps", ["増殖G", "ドロバ"]):
+        for name in HANDTRAPS:  # ボタンはソフトに書きこんだ一覧（更新で増える）
             b = tk.Button(self.l_ht, text=name, width=6, relief="raised", bg="#f0f0f0",
                           command=lambda n=name: self.toggle_ht(n))
             b.pack(side="left", padx=(6, 0))
@@ -3958,7 +3959,7 @@ class App:
             tags.remove(name)
         else:
             tags.append(name)
-        order = list(self.conf.get("handtraps", []))
+        order = list(HANDTRAPS)
         tags.sort(key=lambda t: order.index(t) if t in order else 99)
         tgt["誘発"] = "・".join(tags)
         write_results(rows)
