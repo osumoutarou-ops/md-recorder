@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 22:57"
+APP_VERSION = "2026-12-14 23:05"
 HANDTRAPS = ["増G", "ドロバ", "マグナ", "墓守看", "抹殺", "うらら", "わらし",  # 誘発タグのボタン（3文字でそろえる）
              "うさぎ", "ヴェーラ", "ニビル", "無限泡", "しぐれ", "DDク", "ガンマ",
              "パージ", "インパ", "ドミズパ", "フワロス", "プルリア"]
@@ -3474,6 +3474,11 @@ class App:
         rr2 = tk.Frame(rf)
         rr2.pack(fill="x", padx=6, pady=(0, 6))
         self._rr2 = rr2
+        self.cur_ht = []  # 今の試合の誘発タグ（試合が終わって結果を記録するときに、その試合につける）
+        self.l_cur_ht, self.cur_ht_btns = self.make_ht_row(
+            rf, "🏷 今の試合", self.toggle_cur_ht, "今の試合で見た（使われた）誘発を押す。試合が終わったらその試合に記録して、空にもどる")
+        if self.conf.get("handtrap_tags"):
+            self.l_cur_ht.pack(fill="x", padx=6, pady=(0, 6), after=rr2)
         tk.Label(rr2, text="今のモード").pack(side="left")
         self.v_curmode = tk.StringVar(value="（まだ）")
         cbm = ttk.Combobox(rr2, textvariable=self.v_curmode, values=["（まだ）", "🏆 ランク", "🎖 DC", "🎪 イベント", "🏠 ルームマッチ", "🎲 その他", "🎞 リプレイ", "🏋 トレーニング"],
@@ -3539,20 +3544,8 @@ class App:
         self.opp_done = ""  # 直前の試合に書いた名前（同じ名前を何度も書かない）
         self.link_cur_opp(True)  # 次の試合が始まるまでは、今の試合用の欄＝直前の試合用の欄
         self.refresh_opps()
-        self.l_ht = tk.Frame(lf_last)  # 誘発タグのボタン（「誘発タグを使う」のときだけ出す）
-        self.lbl_ht = tk.Label(self.l_ht, text="🏷 誘発", font=("Yu Gothic UI", 10))  # 試合中は「今の試合」の誘発になる
-        self.lbl_ht.pack(side="left", anchor="n", pady=(3, 0))
-        self.cur_ht = None  # 試合中だけ：今の試合の誘発タグ（試合が終わったらその試合に記録）
-        htg = tk.Frame(self.l_ht)  # ボタンは2行に並べる
-        htg.pack(side="left", padx=(6, 0))
-        self.ht_btns = {}
-        for i, name in enumerate(HANDTRAPS):  # ボタンはソフトに書きこんだ一覧（更新で増える）
-            b = tk.Button(htg, text=name, width=5, relief="raised", bg="#f0f0f0",
-                          command=lambda n=name: self.toggle_ht(n))
-            per = (len(HANDTRAPS) + 1) // 2  # 1行に入れる数（2行になるように）
-            b.grid(row=i // per, column=i % per, padx=(0, 3), pady=(0, 3))
-            self.ht_btns[name] = b
-        self.add_tip(self.l_ht, "直前の試合で見た（使われた）誘発を押す。もう一度押すと消える")
+        self.l_ht, self.ht_btns = self.make_ht_row(lf_last, "🏷 誘発", self.toggle_ht,
+                                                   "直前の試合で見た（使われた）誘発を押す。もう一度押すと消える")
         lb_ = tk.Frame(lf_last)
         lb_.pack(fill="x", padx=6, pady=(0, 6))
         self._lb_last = lb_
@@ -3787,8 +3780,7 @@ class App:
                 if changed or fw is not self.cb_last_deck:
                     self.v_last_deck.set(r_.get("デッキ", "") or "")
                 self.btn_last_memo.config(text="📝 メモ ✓" if (r_.get("メモ") or "").strip() else "📝 メモ")
-                if self.cur_ht is None:  # 試合中は今の試合のタグを出したまま
-                    self.show_ht(r_)
+                self.show_ht(r_)
                 if changed or fw not in (self.cb_opp, self.cb_cur_opp):
                     self.v_opp.set(r_.get("相手デッキ", "") or "")  # 直前の試合の相手を出しておく
                     self.opp_done = self.opp_val(self.v_opp)
@@ -3949,41 +3941,51 @@ class App:
         save_conf(self.conf)
         if on:
             self.l_ht.pack(fill="x", padx=8, pady=(0, 4), before=self._lb_last)
+            self.l_cur_ht.pack(fill="x", padx=6, pady=(0, 6), after=self._rr2)
         else:
             self.l_ht.pack_forget()
+            self.l_cur_ht.pack_forget()
         self.root.after(30, self.fit_window)
 
-    def show_ht(self, r_):
-        """直前の試合の誘発タグを、ボタンの押されている見た目に出す"""
-        tags = set(HT_OLD.get(t, t) for t in (r_.get("誘発") or "").split("・") if t) if r_ else set()
-        for name, b in self.ht_btns.items():
+    def make_ht_row(self, parent, title, cmd, tip):
+        """誘発タグのボタンの行（2行に並べる）"""
+        row = tk.Frame(parent)
+        lbl = tk.Label(row, text=title, font=("Yu Gothic UI", 10), fg="#c05000" if "今の" in title else "black")
+        lbl.pack(side="left", anchor="n", pady=(3, 0))
+        htg = tk.Frame(row)
+        htg.pack(side="left", padx=(6, 0))
+        btns = {}
+        per = (len(HANDTRAPS) + 1) // 2  # 1行に入れる数（2行になるように）
+        for i, name in enumerate(HANDTRAPS):  # ボタンはソフトに書きこんだ一覧（更新で増える）
+            b = tk.Button(htg, text=name, width=5, relief="raised", bg="#f0f0f0", command=lambda n=name: cmd(n))
+            b.grid(row=i // per, column=i % per, padx=(0, 3), pady=(0, 3))
+            btns[name] = b
+        self.add_tip(row, tip)
+        return row, btns
+
+    @staticmethod
+    def paint_ht(btns, tags):
+        for name, b in btns.items():
             if name in tags:
                 b.config(relief="sunken", bg="#ffd27a")
             else:
                 b.config(relief="raised", bg="#f0f0f0")
 
-    def set_ht_mode(self, current):
-        """誘発タグのボタンを「今の試合」用（試合中）／「直前の試合」用（試合のあと）に切りかえる"""
-        if current:
-            self.cur_ht = []
-            self.lbl_ht.config(text="🏷 今の試合", fg="#c05000")
-            self.show_ht({"誘発": ""})
+    def show_ht(self, r_):
+        """直前の試合の誘発タグを、ボタンの押されている見た目に出す"""
+        tags = set(HT_OLD.get(t, t) for t in (r_.get("誘発") or "").split("・") if t) if r_ else set()
+        self.paint_ht(self.ht_btns, tags)
+
+    def toggle_cur_ht(self, name):
+        """今の試合の誘発タグをつける／はずす"""
+        if name in self.cur_ht:
+            self.cur_ht.remove(name)
         else:
-            self.cur_ht = None
-            self.lbl_ht.config(text="🏷 誘発", fg="black")
-            rows = read_results()
-            if rows:
-                self.show_ht(find_row(rows, getattr(self, "last_key", None)) or rows[-1])
+            self.cur_ht.append(name)
+        self.paint_ht(self.cur_ht_btns, set(self.cur_ht))
 
     def toggle_ht(self, name):
-        """誘発タグをつける／はずす（試合中は今の試合、試合のあとは直前の試合）"""
-        if self.cur_ht is not None:
-            if name in self.cur_ht:
-                self.cur_ht.remove(name)
-            else:
-                self.cur_ht.append(name)
-            self.show_ht({"誘発": "・".join(self.cur_ht)})
-            return
+        """直前の試合の誘発タグをつける／はずす"""
         rows = read_results()
         if not rows:
             return
@@ -4521,7 +4523,6 @@ class App:
                         self.cur_memo = ""  # 新しい試合のメモは空から
                     self.lock_boxes()
                     self.link_cur_opp(False)  # 新しい試合：今の試合用の欄は空から
-                    self.set_ht_mode(True)  # 誘発タグも今の試合用に
                     self.rec_since = m[1]
                     self.rec_manual = m[2]
                     self.rec_novideo = len(m) > 3 and m[3]
@@ -4531,7 +4532,6 @@ class App:
                 elif k == "saved":
                     self.lock_boxes()
                     self.link_cur_opp(True)  # 試合が終わったので、直前の試合用とつなぐ
-                    self.set_ht_mode(False)
                     self.rec_since = None
                     self.last_state = "saved"
                     self.btn_rec.config(text="● 手動で録画（F8）")
@@ -4554,6 +4554,8 @@ class App:
                             order_ = list(HANDTRAPS)
                             rows_[-1]["誘発"] = "・".join(sorted(self.cur_ht, key=lambda t: order_.index(t) if t in order_ else 99))
                             ch_ = True
+                            self.cur_ht = []  # 次の試合のために空にもどす
+                            self.paint_ht(self.cur_ht_btns, set())
                         memo_ = attach_cur_memo(self, rows_[-1])  # 試合中に書いたメモを記録
                         if memo_:
                             rows_[-1]["メモ"] = memo_
@@ -4577,7 +4579,6 @@ class App:
                         self.rec_since = None
                         self.btn_rec.config(text="● 手動で録画（F8）")
                         self.link_cur_opp(True)
-                        self.set_ht_mode(False)
 
     def _poll_inner(self):
         while True:
