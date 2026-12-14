@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 23:48"
+APP_VERSION = "2026-12-14 23:58"
 HANDTRAPS = ["増G", "ドロバ", "うらら", "わらし", "うさぎ", "しぐれ", "マグナ",  # 誘発タグのボタン（3文字でそろえる）
              "ヴェーラ", "無限泡", "ニビル", "フワロス", "プルリア", "ガンマ", "抹殺",
              "インパ", "パージ", "ドミズパ", "DDク", "墓守看"]  # 抹殺〜ドミズパ＝魔法・罠
@@ -1461,6 +1461,11 @@ def tally(rows):
     return w, l, d, rate
 
 
+def ht_tags(r):
+    """その試合の誘発タグ（前の名前は今の名前にそろえる）"""
+    return [HT_OLD.get(t, t) for t in (r.get("誘発") or "").split("・") if t]
+
+
 def tally_text(rows):
     w, l, d, rate = tally(rows)
     return f"{w}勝{l}敗" + (f"{d}分" if d else "") + f"（勝率 {rate}）"
@@ -2727,6 +2732,10 @@ class ResultsWindow(tk.Toplevel):
         self.cb_opp = ttk.Combobox(top, textvariable=self.v_opp, values=["すべて"], width=14, state="readonly")
         self.cb_opp.pack(side="left", padx=4)
         self.cb_opp.bind("<<ComboboxSelected>>", lambda e: self.refresh())
+        self.v_ht_an = tk.BooleanVar(value=bool(app.conf.get("results_ht_analysis", False)))
+        self.chk_ht_an = tk.Checkbutton(top, text="🏷 誘発を分析", variable=self.v_ht_an, command=self.on_ht_analysis)
+        self.chk_ht_an.pack(side="left", padx=(12, 0))
+        self.ht_pick = None  # 分析の表で選んだ誘発（その誘発があった試合だけ一覧に出す）
         self.v_show_arc = tk.BooleanVar(value=False)  # チェックは下の「📦 アーカイブ／戻す」のとなり
         self.v_kind = tk.StringVar(value="すべて")  # 「種類」の絞りこみはモードと同じなので画面には出さない
 
@@ -2741,9 +2750,39 @@ class ResultsWindow(tk.Toplevel):
         self.cv.pack(fill="x", padx=12, pady=(2, 6))
         self.cv.bind("<Configure>", lambda e: self.draw_streak())
 
+        # 誘発の分析（チェックを入れたときだけ出す）
+        self.ht_panel = tk.LabelFrame(self, text=" 🏷 誘発の分析（行をクリックすると、その誘発があった試合だけ下の一覧に出す） ")
+        self.lbl_ht_sum = tk.Label(self.ht_panel, text="", anchor="w", justify="left")
+        self.lbl_ht_sum.pack(fill="x", padx=8, pady=(2, 2))
+        hf = tk.Frame(self.ht_panel)
+        hf.pack(fill="x", padx=8, pady=(0, 4))
+        hcols = ("tag", "n", "share", "wl", "rate", "rate_no", "diff")
+        self.ht_tree = ttk.Treeview(hf, columns=hcols, show="headings", height=7, selectmode="none")
+        for c, t, w, a in [("tag", "誘発", 80, "w"), ("n", "見た試合", 70, "center"), ("share", "割合", 60, "center"),
+                           ("wl", "勝敗", 90, "center"), ("rate", "勝率", 60, "center"),
+                           ("rate_no", "なかった試合の勝率", 130, "center"), ("diff", "差", 70, "center")]:
+            self.ht_tree.heading(c, text=t)
+            self.ht_tree.column(c, width=w, minwidth=30, anchor=a, stretch=False)
+        hsb = ttk.Scrollbar(hf, orient="vertical", command=self.ht_tree.yview)
+        self.ht_tree.configure(yscrollcommand=hsb.set)
+        self.ht_tree.pack(side="left")
+        hsb.pack(side="left", fill="y")
+        self.ht_tree.tag_configure("up", foreground="#1d8a50")
+        self.ht_tree.tag_configure("down", foreground="#c4303f")
+        self.ht_tree.tag_configure("pick", background="#ffd27a")
+        self.ht_tree.bind("<ButtonRelease-1>", self.on_ht_click)
+        hn = tk.Frame(hf)
+        hn.pack(side="left", fill="y", padx=(10, 0))
+        tk.Label(hn, text="割合＝試合のうち、その誘発を見た試合の割合\n"
+                          "差＝その誘発があった試合の勝率 −\n　　なかった試合の勝率（緑＝勝ちやすい・赤＝負けやすい）\n"
+                          "期間・デッキ・モードなど上の絞りこみに合わせて数えます",
+                 fg="#666", justify="left", anchor="nw").pack(anchor="nw")
+        self.btn_ht_clear = tk.Button(hn, text="誘発の絞りこみを外す", command=lambda: self.pick_ht(None))
+
         # 一覧
         lf = tk.Frame(self)
         lf.pack(fill="both", expand=True, padx=10)
+        self._lf_list = lf
         cols = ("no", "arc", "date", "time", "mode", "turn", "order", "result", "dur", "deck", "opp", "memo", "video", "ht")
         self.tree = ttk.Treeview(lf, columns=cols, show="headings", selectmode="extended")
         for c, t, w, a in [("no", "No.", 58, "center"), ("arc", "📦", 36, "center"), ("date", "日付", 84, "center"), ("time", "時刻", 46, "center"), ("mode", "モード", 72, "center"), ("turn", "コイン", 58, "center"), ("order", "先後", 42, "center"), ("result", "結果", 74, "center"),
@@ -2846,6 +2885,70 @@ class ResultsWindow(tk.Toplevel):
         self.view = []
         self.refresh()
 
+    def on_ht_analysis(self):
+        self.app.conf["results_ht_analysis"] = bool(self.v_ht_an.get())
+        save_conf(self.app.conf)
+        if not self.v_ht_an.get():
+            self.ht_pick = None
+        self.refresh()
+
+    def on_ht_click(self, event):
+        iid = self.ht_tree.identify_row(event.y)
+        if not iid:
+            return
+        tag = self.ht_tree.set(iid, "tag")
+        self.pick_ht(None if tag == self.ht_pick else tag)  # 同じ行をもう一度クリックで外す
+
+    def pick_ht(self, tag):
+        self.ht_pick = tag
+        self.refresh()
+
+    def show_ht_analysis(self, rows):
+        """誘発ごとに、見た試合の数・割合・その試合の勝率を出す"""
+        if not self.v_ht_an.get():
+            self.ht_panel.pack_forget()
+            return
+        if not self.ht_panel.winfo_manager():
+            self.ht_panel.pack(fill="x", padx=10, pady=(0, 6), before=self._lf_list)
+        games = [r for r in rows if not is_replay(r)]
+        tagged = [r for r in games if ht_tags(r)]
+        self.ht_tree.delete(*self.ht_tree.get_children())
+        if not tagged:
+            self.lbl_ht_sum.config(text="この絞りこみの試合には、まだ誘発タグがついていません（直前の試合や今の試合の「🏷」ボタンでつけられます）")
+            self.btn_ht_clear.pack_forget()
+            return
+        notag = [r for r in games if not ht_tags(r)]
+        self.lbl_ht_sum.config(text=f"誘発をつけた試合：{len(tagged)}試合　{tally_text(tagged)}　／　"
+                                    f"誘発をつけていない試合：{len(notag)}試合　{tally_text(notag)}")
+        order = list(HANDTRAPS)
+        counts = {}
+        for r in tagged:
+            for t in ht_tags(r):
+                counts[t] = counts.get(t, 0) + 1
+        names = sorted(counts, key=lambda t: (-counts[t], order.index(t) if t in order else 99))
+
+        def pct(rs):
+            w, l, d, rate = tally(rs)
+            return (w / (w + l) * 100) if (w + l) else None
+        for t in names:
+            with_ = [r for r in tagged if t in ht_tags(r)]
+            without = [r for r in games if t not in ht_tags(r)]  # 誘発をつけていない試合もふくむ
+            w, l, d, rate = tally(with_)
+            a, b = pct(with_), pct(without)
+            diff = f"{a - b:+.0f}" if a is not None and b is not None else "-"
+            tags = []
+            if a is not None and b is not None and abs(a - b) >= 10:
+                tags.append("up" if a > b else "down")
+            if t == self.ht_pick:
+                tags.append("pick")
+            self.ht_tree.insert("", "end", iid="ht_" + t, tags=tuple(tags), values=(
+                t, len(with_), f"{len(with_) / len(games) * 100:.0f}%", f"{w}勝{l}敗" + (f"{d}分" if d else ""),
+                rate, f"{b:.0f}%" if b is not None else "-", diff))
+        if self.ht_pick:
+            self.btn_ht_clear.pack(anchor="w", pady=(6, 0))
+        else:
+            self.btn_ht_clear.pack_forget()
+
     def on_mode_filter(self):
         self.app.conf["results_mode"] = self.v_mode.get()  # 次に開いたときも同じモードにする
         save_conf(self.app.conf)
@@ -2920,6 +3023,9 @@ class ResultsWindow(tk.Toplevel):
         if self.v_opp.get() not in ["すべて"] + opps:
             self.v_opp.set("すべて")
         self.view = self.filtered(self.rows)
+        self.show_ht_analysis(self.view)
+        if self.ht_pick and self.v_ht_an.get():  # 分析の表で選んだ誘発があった試合だけ
+            self.view = [r for r in self.view if self.ht_pick in ht_tags(r)]
         cols_ = list(self.tree["columns"])  # 「アーカイブも表示」のときだけ、アーカイブの列を出す
         hide_ = set() if self.v_show_arc.get() else {"arc"}
         if not self.app.conf.get("handtrap_tags") and not any((r.get("誘発") or "").strip() for r in self.rows):
