@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 18:36"
+APP_VERSION = "2026-12-14 22:15"
 UPDATE_URL = "https://raw.githubusercontent.com/osumoutarou-ops/md-recorder/refs/heads/main/md_recorder.pyw"  # 新しい版を取りに行く場所
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 SUB_DIR = "中身"  # MD録画.bat 以外は、このフォルダにまとめる
@@ -229,6 +229,8 @@ DEFAULT_CONF = {
     "rec_replay": True,    # リプレイも録画する
     "rec_training": True,  # トレモも録画する
     "results_autoclose": True,  # 戦績画面は、ほかをクリックしたら閉じる
+    "handtrap_tags": False,     # 誘発タグを使う（使いたい人だけ）
+    "handtraps": ["増殖G", "ドロバ"],  # 誘発タグのボタン（3文字でそろえる）
     "max_gb": 100,         # 保存先の動画の合計の上限（GB）。0（空）は上限なし
     "rec_rank": True,      # ランクを録画する（しないときは戦績だけ）
     "rec_dc": True,        # DCを録画する（しないときは戦績だけ）
@@ -771,7 +773,7 @@ def make_distribution(conf, zip_path):
 # ------------------------------------------------------------ 戦績
 import csv
 
-CSV_FIELDS = ["No", "日付", "時刻", "結果", "試合時間", "デッキ", "相手デッキ", "動画", "種類", "モード", "コイントス", "先後", "決まり手", "メモ", "アーカイブ", "記録時刻"]
+CSV_FIELDS = ["No", "日付", "時刻", "結果", "試合時間", "デッキ", "相手デッキ", "動画", "種類", "モード", "コイントス", "先後", "決まり手", "メモ", "誘発", "アーカイブ", "記録時刻"]
 
 
 def stamp_of(r):
@@ -3466,8 +3468,20 @@ class App:
         self.opp_done = ""  # 直前の試合に書いた名前（同じ名前を何度も書かない）
         self.link_cur_opp(True)  # 次の試合が始まるまでは、今の試合用の欄＝直前の試合用の欄
         self.refresh_opps()
+        self.l_ht = tk.Frame(lf_last)  # 誘発タグのボタン（「誘発タグを使う」のときだけ出す）
+        tk.Label(self.l_ht, text="🏷 誘発", font=("Yu Gothic UI", 10)).pack(side="left")
+        self.ht_btns = {}
+        for name in self.conf.get("handtraps", ["増殖G", "ドロバ"]):
+            b = tk.Button(self.l_ht, text=name, width=6, relief="raised", bg="#f0f0f0",
+                          command=lambda n=name: self.toggle_ht(n))
+            b.pack(side="left", padx=(6, 0))
+            self.ht_btns[name] = b
+        self.add_tip(self.l_ht, "直前の試合で見た（使われた）誘発を押す。もう一度押すと消える")
         lb_ = tk.Frame(lf_last)
         lb_.pack(fill="x", padx=6, pady=(0, 6))
+        self._lb_last = lb_
+        if self.conf.get("handtrap_tags"):
+            self.l_ht.pack(fill="x", padx=8, pady=(0, 4), before=lb_)
         tk.Button(lb_, text="▶ 動画を見る", command=self.open_last_video).pack(side="left")
         tk.Button(lb_, text="🖼 最終盤面", command=self.show_last_board).pack(side="left", padx=(6, 0))
         self.btn_last_memo = tk.Button(lb_, text="📝 メモ", command=self.open_last_memo)
@@ -3577,6 +3591,9 @@ class App:
         self.v_no_video = tk.BooleanVar(value=self.conf.get("no_video", False))
         tk.Checkbutton(c2, text="🎬 録画しない（戦績だけ記録）", variable=self.v_no_video,
                        command=lambda: self.apply_settings(quiet=True)).pack(side="left")
+        self.v_ht = tk.BooleanVar(value=bool(self.conf.get("handtrap_tags", False)))
+        tk.Checkbutton(c2, text="🏷 誘発タグを使う", variable=self.v_ht,
+                       command=self.on_ht_toggle).pack(side="left", padx=(16, 0))
         c3 = tk.Frame(sf)  # モードごとに「録画しない」
         c3.pack(fill="x", padx=6, pady=(0, 6))
         self.v_no_rank = tk.BooleanVar(value=not self.conf.get("rec_rank", True))
@@ -3694,6 +3711,7 @@ class App:
                 if changed or fw is not self.cb_last_deck:
                     self.v_last_deck.set(r_.get("デッキ", "") or "")
                 self.btn_last_memo.config(text="📝 メモ ✓" if (r_.get("メモ") or "").strip() else "📝 メモ")
+                self.show_ht(r_)
                 if changed or fw not in (self.cb_opp, self.cb_cur_opp):
                     self.v_opp.set(r_.get("相手デッキ", "") or "")  # 直前の試合の相手を出しておく
                     self.opp_done = self.opp_val(self.v_opp)
@@ -3843,6 +3861,47 @@ class App:
             r = check_update(self.conf)
             self.inbox.put(("update", r, manual))
         threading.Thread(target=run, daemon=True).start()
+
+    def on_ht_toggle(self):
+        """誘発タグを使う／使わない"""
+        on = bool(self.v_ht.get())
+        self.conf["handtrap_tags"] = on
+        save_conf(self.conf)
+        if on:
+            self.l_ht.pack(fill="x", padx=8, pady=(0, 4), before=self._lb_last)
+        else:
+            self.l_ht.pack_forget()
+        self.root.after(30, self.fit_window)
+
+    def show_ht(self, r_):
+        """直前の試合の誘発タグを、ボタンの押されている見た目に出す"""
+        tags = set(t for t in (r_.get("誘発") or "").split("・") if t) if r_ else set()
+        for name, b in self.ht_btns.items():
+            if name in tags:
+                b.config(relief="sunken", bg="#ffd27a")
+            else:
+                b.config(relief="raised", bg="#f0f0f0")
+
+    def toggle_ht(self, name):
+        """直前の試合の誘発タグをつける／はずす"""
+        rows = read_results()
+        if not rows:
+            return
+        tgt = find_row(rows, getattr(self, "last_key", None)) or rows[-1]
+        tags = [t for t in (tgt.get("誘発") or "").split("・") if t]
+        if name in tags:
+            tags.remove(name)
+        else:
+            tags.append(name)
+        order = list(self.conf.get("handtraps", []))
+        tags.sort(key=lambda t: order.index(t) if t in order else 99)
+        tgt["誘発"] = "・".join(tags)
+        write_results(rows)
+        write_result_note(self.conf, rows)
+        self.show_ht(tgt)
+        w = getattr(self, "results_win", None)
+        if w is not None and w.winfo_exists():
+            w.refresh()
 
     def open_cur_memo(self):
         """上の「📝 メモ」：試合中は今の試合のメモ、試合のあとは直前の試合のメモ"""
