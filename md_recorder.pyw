@@ -50,10 +50,11 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 22:33"
-HANDTRAPS = ["増殖G", "ドロバ", "マグナ", "看視者", "抹殺", "うらら", "わらし",  # 誘発タグのボタン（3文字でそろえる）
+APP_VERSION = "2026-12-14 22:35"
+HANDTRAPS = ["増G", "ドロバ", "マグナ", "看視者", "抹殺", "うらら", "わらし",  # 誘発タグのボタン（3文字でそろえる）
              "うさぎ", "ヴェラ", "ニビル", "無限泡", "しぐれ", "クロウ", "ガンマ"]
-# マグナ＝深淵の獣マグナムート／看視者＝墓森の看視者／抹殺＝抹殺の指名者／うらら＝灰流うらら／わらし＝屋敷わらし／
+HT_OLD = {"増殖G": "増G"}  # 前の名前 → 今の名前
+# 増G＝増殖するG／マグナ＝深淵の獣マグナムート／看視者＝墓森の看視者／抹殺＝抹殺の指名者／うらら＝灰流うらら／わらし＝屋敷わらし／
 # うさぎ＝幽鬼うさぎ／ヴェラ＝エフェクト・ヴェーラー／ニビル＝原始生命態ニビル／無限泡＝無限泡影／しぐれ＝朔夜しぐれ／
 # クロウ＝D.D.クロウ／ガンマ＝PSYフレームギア・γ
 UPDATE_URL = "https://raw.githubusercontent.com/osumoutarou-ops/md-recorder/refs/heads/main/md_recorder.pyw"  # 新しい版を取りに行く場所
@@ -3947,7 +3948,7 @@ class App:
 
     def show_ht(self, r_):
         """直前の試合の誘発タグを、ボタンの押されている見た目に出す"""
-        tags = set(t for t in (r_.get("誘発") or "").split("・") if t) if r_ else set()
+        tags = set(HT_OLD.get(t, t) for t in (r_.get("誘発") or "").split("・") if t) if r_ else set()
         for name, b in self.ht_btns.items():
             if name in tags:
                 b.config(relief="sunken", bg="#ffd27a")
@@ -3960,7 +3961,7 @@ class App:
         if not rows:
             return
         tgt = find_row(rows, getattr(self, "last_key", None)) or rows[-1]
-        tags = [t for t in (tgt.get("誘発") or "").split("・") if t]
+        tags = [HT_OLD.get(t, t) for t in (tgt.get("誘発") or "").split("・") if t]
         if name in tags:
             tags.remove(name)
         else:
