@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 23:05"
+APP_VERSION = "2026-12-14 23:12"
 HANDTRAPS = ["増G", "ドロバ", "マグナ", "墓守看", "抹殺", "うらら", "わらし",  # 誘発タグのボタン（3文字でそろえる）
              "うさぎ", "ヴェーラ", "ニビル", "無限泡", "しぐれ", "DDク", "ガンマ",
              "パージ", "インパ", "ドミズパ", "フワロス", "プルリア"]
@@ -3477,8 +3477,6 @@ class App:
         self.cur_ht = []  # 今の試合の誘発タグ（試合が終わって結果を記録するときに、その試合につける）
         self.l_cur_ht, self.cur_ht_btns = self.make_ht_row(
             rf, "🏷 今の試合", self.toggle_cur_ht, "今の試合で見た（使われた）誘発を押す。試合が終わったらその試合に記録して、空にもどる")
-        if self.conf.get("handtrap_tags"):
-            self.l_cur_ht.pack(fill="x", padx=6, pady=(0, 6), after=rr2)
         tk.Label(rr2, text="今のモード").pack(side="left")
         self.v_curmode = tk.StringVar(value="（まだ）")
         cbm = ttk.Combobox(rr2, textvariable=self.v_curmode, values=["（まだ）", "🏆 ランク", "🎖 DC", "🎪 イベント", "🏠 ルームマッチ", "🎲 その他", "🎞 リプレイ", "🏋 トレーニング"],
@@ -3508,7 +3506,8 @@ class App:
                                                     self.opp_ph(self.cb_cur_opp, focus=True)), add="+")
         self.cb_cur_opp.bind("<<ComboboxSelected>>", lambda e: self.opp_ph(self.cb_cur_opp), add="+")
         self.add_tip(self.cb_cur_opp, "試合中＝今の試合の相手（試合が終わったら記録）／試合のあと＝直前の試合の相手（選ぶと直す）")
-        tk.Button(rr2, text="📝 メモ", command=self.open_cur_memo).pack(side="left", padx=(6, 0))
+        self.btn_cur_memo = tk.Button(rr2, text="📝 メモ", command=self.open_cur_memo)
+        self.btn_cur_memo.pack(side="left", padx=(6, 0))
 
         lf_last = tk.LabelFrame(r, text=" 直前の試合 ")
         self._lf_last = lf_last
@@ -3941,9 +3940,25 @@ class App:
         save_conf(self.conf)
         if on:
             self.l_ht.pack(fill="x", padx=8, pady=(0, 4), before=self._lb_last)
-            self.l_cur_ht.pack(fill="x", padx=6, pady=(0, 6), after=self._rr2)
         else:
             self.l_ht.pack_forget()
+        self.show_cur_parts()
+        self.root.after(30, self.fit_window)
+
+    def show_cur_parts(self):
+        """試合中だけ「今の相手」の欄と「今の試合」の誘発タグを出す（試合していないときは直前の試合の欄で入れる）"""
+        playing = self.rec_since is not None
+        if playing:
+            if not self.cb_cur_opp.winfo_manager():
+                self.lbl_cur_opp.pack(side="left", before=self.btn_cur_memo)
+                self.cb_cur_opp.pack(side="left", padx=4, before=self.btn_cur_memo)
+        else:
+            self.lbl_cur_opp.pack_forget()
+            self.cb_cur_opp.pack_forget()
+        if playing and self.conf.get("handtrap_tags"):
+            if not self.l_cur_ht.winfo_manager():
+                self.l_cur_ht.pack(fill="x", padx=6, pady=(0, 6), after=self._rr2)
+        else:
             self.l_cur_ht.pack_forget()
         self.root.after(30, self.fit_window)
 
@@ -4077,6 +4092,7 @@ class App:
             self.lbl_cur_opp.config(text="  🆚 今の相手", fg="#c05000")
         self.cb_cur_opp.config(textvariable=self.v_opp if on else self.v_cur_opp)
         self.root.after(10, self.opp_ph)
+        self.root.after(0, self.show_cur_parts)  # rec_since が変わったあとで出し入れする
 
     def on_cur_opp(self, quiet=False):
         """今の試合の相手のデッキ：試合が終わったときに記録する（試合と試合のあいだは直前の試合を直す）"""
@@ -4669,6 +4685,7 @@ class App:
         """小さくするモード：見張りの状態・今のモード／コイン／先後／相手・直前の試合だけ出す"""
         on = (not self.conf.get("compact", False)) if on is None else on
         r, rf = self.root, self._rf
+        self.l_cur_ht.pack_forget()  # 試合中だけ出す欄は、あとで出しなおす
         if on and not getattr(self, "_compact_saved", None):
             self._compact_saved = {p: [(w, w.pack_info()) for w in p.pack_slaves()] for p in (r, rf)}
             keep = {r: (self._top, rf, self._lf_last), rf: (self._rr2,)}
@@ -4699,6 +4716,7 @@ class App:
             self.status.pack_configure(pady=(10, 0))
             self.sub.pack(fill="x", padx=12, pady=(0, 10), after=self.status)
             self._tb.place_configure(y=10)
+        self.show_cur_parts()
         self.conf["compact"] = bool(on)
         save_conf(self.conf)
         self.root.after(30, self.fit_window)
