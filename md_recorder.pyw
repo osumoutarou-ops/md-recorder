@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 18:32"
+APP_VERSION = "2026-12-14 18:36"
 UPDATE_URL = "https://raw.githubusercontent.com/osumoutarou-ops/md-recorder/refs/heads/main/md_recorder.pyw"  # 新しい版を取りに行く場所
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 SUB_DIR = "中身"  # MD録画.bat 以外は、このフォルダにまとめる
@@ -3817,6 +3817,12 @@ class App:
         """新しい版が届いたら、録画中でもゲーム中でもないときに、自分で再起動して切りかえる（手間なし）"""
         try:
             busy = self.rec_since is not None or find_game_pid() is not None
+            # 戦績・メモ・合図の登録などの窓を開いているとき、ソフトの画面をさわっているときも待つ
+            if any(isinstance(w, tk.Toplevel) and w.winfo_exists() and w.state() != "withdrawn"
+                   for w in self.root.winfo_children()):
+                busy = True
+            if IS_WIN and self.root.state() == "normal" and user32.GetForegroundWindow() == int(self.root.wm_frame(), 16):
+                busy = True
         except Exception:
             busy = True
         if busy:
