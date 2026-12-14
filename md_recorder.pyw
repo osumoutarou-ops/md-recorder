@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 23:37"
+APP_VERSION = "2026-12-14 23:42"
 HANDTRAPS = ["増G", "ドロバ", "うらら", "わらし", "うさぎ", "しぐれ", "マグナ",  # 誘発タグのボタン（3文字でそろえる）
              "ヴェーラ", "無限泡", "ニビル", "フワロス", "プルリア", "ガンマ", "抹殺",
              "インパ", "パージ", "ドミズパ", "DDク", "墓守看"]  # 抹殺〜ドミズパ＝魔法・罠
@@ -2744,10 +2744,10 @@ class ResultsWindow(tk.Toplevel):
         # 一覧
         lf = tk.Frame(self)
         lf.pack(fill="both", expand=True, padx=10)
-        cols = ("no", "arc", "date", "time", "mode", "turn", "order", "result", "dur", "deck", "opp", "memo", "video")
+        cols = ("no", "arc", "date", "time", "mode", "turn", "order", "result", "dur", "deck", "opp", "memo", "video", "ht")
         self.tree = ttk.Treeview(lf, columns=cols, show="headings", selectmode="extended")
         for c, t, w, a in [("no", "No.", 58, "center"), ("arc", "📦", 36, "center"), ("date", "日付", 84, "center"), ("time", "時刻", 46, "center"), ("mode", "モード", 72, "center"), ("turn", "コイン", 58, "center"), ("order", "先後", 42, "center"), ("result", "結果", 74, "center"),
-                           ("dur", "試合時間", 75, "center"), ("deck", "デッキ", 120, "w"), ("opp", "相手のデッキ", 120, "w"), ("memo", "メモ", 44, "center"), ("video", "動画", 180, "w")]:
+                           ("dur", "試合時間", 75, "center"), ("deck", "デッキ", 120, "w"), ("opp", "相手のデッキ", 120, "w"), ("memo", "メモ", 44, "center"), ("video", "動画", 180, "w"), ("ht", "誘発", 200, "w")]:
             self.tree.heading(c, text=t)
             self.tree.column(c, width=w, minwidth=30, anchor=a, stretch=False)  # はばは固定（入りきらないときは横に動かす）
         sb = ttk.Scrollbar(lf, orient="vertical", command=self.tree.yview)
@@ -2921,7 +2921,10 @@ class ResultsWindow(tk.Toplevel):
             self.v_opp.set("すべて")
         self.view = self.filtered(self.rows)
         cols_ = list(self.tree["columns"])  # 「アーカイブも表示」のときだけ、アーカイブの列を出す
-        self.tree["displaycolumns"] = cols_ if self.v_show_arc.get() else [c for c in cols_ if c != "arc"]
+        hide_ = set() if self.v_show_arc.get() else {"arc"}
+        if not self.app.conf.get("handtrap_tags") and not any((r.get("誘発") or "").strip() for r in self.rows):
+            hide_.add("ht")  # 誘発タグを使っていない人には誘発の列を出さない
+        self.tree["displaycolumns"] = [c for c in cols_ if c not in hide_]
         self.update_summary(self.view)
         self.tree.delete(*self.tree.get_children())
         for r in reversed(self.view):
@@ -2929,7 +2932,8 @@ class ResultsWindow(tk.Toplevel):
             mark = result_mark(r)
             self.tree.insert("", "end", iid=str(r["_i"]), tags=(res,),
                              values=(no_text(r).replace("No.", ""), "✓" if is_archived(r) else "", r.get("日付", ""), r.get("時刻", ""), mode_mark(r), coin_mark(r), order_of(r), mark, r.get("試合時間", ""),
-                                     r.get("デッキ", ""), r.get("相手デッキ", ""), "📝" if (r.get("メモ") or "").strip() else "", r.get("動画", "")))
+                                     r.get("デッキ", ""), r.get("相手デッキ", ""), "📝" if (r.get("メモ") or "").strip() else "", r.get("動画", ""),
+                                     "・".join(HT_OLD.get(t, t) for t in (r.get("誘発") or "").split("・") if t)))
         self.draw_streak()
 
     def update_summary(self, rows, picked=False):
