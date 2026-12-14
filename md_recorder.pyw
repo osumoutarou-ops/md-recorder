@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 22:48"
+APP_VERSION = "2026-12-14 22:55"
 HANDTRAPS = ["増G", "ドロバ", "マグナ", "墓守看", "抹殺", "うらら", "わらし",  # 誘発タグのボタン（3文字でそろえる）
              "うさぎ", "ヴェーラ", "ニビル", "無限泡", "しぐれ", "DDク", "ガンマ",
              "パージ", "インパ", "ドミズパ", "フワロス", "プルリア"]
@@ -3540,7 +3540,9 @@ class App:
         self.link_cur_opp(True)  # 次の試合が始まるまでは、今の試合用の欄＝直前の試合用の欄
         self.refresh_opps()
         self.l_ht = tk.Frame(lf_last)  # 誘発タグのボタン（「誘発タグを使う」のときだけ出す）
-        tk.Label(self.l_ht, text="🏷 誘発", font=("Yu Gothic UI", 10)).pack(side="left", anchor="n", pady=(3, 0))
+        self.lbl_ht = tk.Label(self.l_ht, text="🏷 誘発", font=("Yu Gothic UI", 10))  # 試合中は「今の試合」の誘発になる
+        self.lbl_ht.pack(side="left", anchor="n", pady=(3, 0))
+        self.cur_ht = None  # 試合中だけ：今の試合の誘発タグ（試合が終わったらその試合に記録）
         htg = tk.Frame(self.l_ht)  # ボタンは7こずつ折りかえして並べる
         htg.pack(side="left", padx=(6, 0))
         self.ht_btns = {}
@@ -3784,7 +3786,8 @@ class App:
                 if changed or fw is not self.cb_last_deck:
                     self.v_last_deck.set(r_.get("デッキ", "") or "")
                 self.btn_last_memo.config(text="📝 メモ ✓" if (r_.get("メモ") or "").strip() else "📝 メモ")
-                self.show_ht(r_)
+                if self.cur_ht is None:  # 試合中は今の試合のタグを出したまま
+                    self.show_ht(r_)
                 if changed or fw not in (self.cb_opp, self.cb_cur_opp):
                     self.v_opp.set(r_.get("相手デッキ", "") or "")  # 直前の試合の相手を出しておく
                     self.opp_done = self.opp_val(self.v_opp)
@@ -3958,8 +3961,28 @@ class App:
             else:
                 b.config(relief="raised", bg="#f0f0f0")
 
+    def set_ht_mode(self, current):
+        """誘発タグのボタンを「今の試合」用（試合中）／「直前の試合」用（試合のあと）に切りかえる"""
+        if current:
+            self.cur_ht = []
+            self.lbl_ht.config(text="🏷 今の試合", fg="#c05000")
+            self.show_ht({"誘発": ""})
+        else:
+            self.cur_ht = None
+            self.lbl_ht.config(text="🏷 誘発", fg="black")
+            rows = read_results()
+            if rows:
+                self.show_ht(find_row(rows, getattr(self, "last_key", None)) or rows[-1])
+
     def toggle_ht(self, name):
-        """直前の試合の誘発タグをつける／はずす"""
+        """誘発タグをつける／はずす（試合中は今の試合、試合のあとは直前の試合）"""
+        if self.cur_ht is not None:
+            if name in self.cur_ht:
+                self.cur_ht.remove(name)
+            else:
+                self.cur_ht.append(name)
+            self.show_ht({"誘発": "・".join(self.cur_ht)})
+            return
         rows = read_results()
         if not rows:
             return
@@ -4497,6 +4520,7 @@ class App:
                         self.cur_memo = ""  # 新しい試合のメモは空から
                     self.lock_boxes()
                     self.link_cur_opp(False)  # 新しい試合：今の試合用の欄は空から
+                    self.set_ht_mode(True)  # 誘発タグも今の試合用に
                     self.rec_since = m[1]
                     self.rec_manual = m[2]
                     self.rec_novideo = len(m) > 3 and m[3]
@@ -4506,6 +4530,7 @@ class App:
                 elif k == "saved":
                     self.lock_boxes()
                     self.link_cur_opp(True)  # 試合が終わったので、直前の試合用とつなぐ
+                    self.set_ht_mode(False)
                     self.rec_since = None
                     self.last_state = "saved"
                     self.btn_rec.config(text="● 手動で録画（F8）")
@@ -4523,6 +4548,10 @@ class App:
                         if name:  # 試合中に入れた相手のデッキを記録
                             rows_[-1]["相手デッキ"] = name
                             self.opp_done = name
+                            ch_ = True
+                        if self.cur_ht:  # 試合中につけた誘発タグを記録
+                            order_ = list(HANDTRAPS)
+                            rows_[-1]["誘発"] = "・".join(sorted(self.cur_ht, key=lambda t: order_.index(t) if t in order_ else 99))
                             ch_ = True
                         memo_ = attach_cur_memo(self, rows_[-1])  # 試合中に書いたメモを記録
                         if memo_:
@@ -4547,6 +4576,7 @@ class App:
                         self.rec_since = None
                         self.btn_rec.config(text="● 手動で録画（F8）")
                         self.link_cur_opp(True)
+                        self.set_ht_mode(False)
 
     def _poll_inner(self):
         while True:
