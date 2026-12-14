@@ -50,8 +50,8 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 18:28"
-UPDATE_URL = ""  # ← GitHub に置いたら、ここに md_recorder.pyw の raw の URL を入れる（空なら更新を見に行かない）
+APP_VERSION = "2026-12-14 18:32"
+UPDATE_URL = "https://raw.githubusercontent.com/osumoutarou-ops/md-recorder/refs/heads/main/md_recorder.pyw"  # 新しい版を取りに行く場所
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 SUB_DIR = "中身"  # MD録画.bat 以外は、このフォルダにまとめる
 if __name__ == "__main__" and os.path.basename(APP_DIR) != SUB_DIR \
