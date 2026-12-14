@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 23:42"
+APP_VERSION = "2026-12-14 23:48"
 HANDTRAPS = ["増G", "ドロバ", "うらら", "わらし", "うさぎ", "しぐれ", "マグナ",  # 誘発タグのボタン（3文字でそろえる）
              "ヴェーラ", "無限泡", "ニビル", "フワロス", "プルリア", "ガンマ", "抹殺",
              "インパ", "パージ", "ドミズパ", "DDク", "墓守看"]  # 抹殺〜ドミズパ＝魔法・罠
@@ -2934,7 +2934,23 @@ class ResultsWindow(tk.Toplevel):
                              values=(no_text(r).replace("No.", ""), "✓" if is_archived(r) else "", r.get("日付", ""), r.get("時刻", ""), mode_mark(r), coin_mark(r), order_of(r), mark, r.get("試合時間", ""),
                                      r.get("デッキ", ""), r.get("相手デッキ", ""), "📝" if (r.get("メモ") or "").strip() else "", r.get("動画", ""),
                                      "・".join(HT_OLD.get(t, t) for t in (r.get("誘発") or "").split("・") if t)))
+        self.fit_ht_col()
         self.draw_streak()
+
+    def fit_ht_col(self):
+        """誘発の列のはばを、いちばん長いものに合わせる（見切れないように）"""
+        try:
+            import tkinter.font as tkfont
+            try:
+                f = tkfont.nametofont(ttk.Style().lookup("Treeview", "font") or "TkDefaultFont")
+            except Exception:
+                f = tkfont.nametofont("TkDefaultFont")
+            w = f.measure("誘発") + 24
+            for iid in self.tree.get_children():
+                w = max(w, f.measure(self.tree.set(iid, "ht")) + 16)
+            self.tree.column("ht", width=min(w, 900))
+        except Exception:
+            pass
 
     def update_summary(self, rows, picked=False):
         """上のまとめ（勝率・コイン・先攻後攻など）を rows で計算して出す。picked=True は一覧で選んだ試合"""
