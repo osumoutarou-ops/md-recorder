@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 23:12"
+APP_VERSION = "2026-12-14 23:18"
 HANDTRAPS = ["増G", "ドロバ", "マグナ", "墓守看", "抹殺", "うらら", "わらし",  # 誘発タグのボタン（3文字でそろえる）
              "うさぎ", "ヴェーラ", "ニビル", "無限泡", "しぐれ", "DDク", "ガンマ",
              "パージ", "インパ", "ドミズパ", "フワロス", "プルリア"]
@@ -4539,6 +4539,8 @@ class App:
                         self.cur_memo = ""  # 新しい試合のメモは空から
                     self.lock_boxes()
                     self.link_cur_opp(False)  # 新しい試合：今の試合用の欄は空から
+                    self.cur_ht = []  # 誘発タグも空から（前の試合が保存されずに終わったときの残りを消す）
+                    self.paint_ht(self.cur_ht_btns, set())
                     self.rec_since = m[1]
                     self.rec_manual = m[2]
                     self.rec_novideo = len(m) > 3 and m[3]
