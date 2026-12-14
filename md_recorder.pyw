@@ -50,8 +50,12 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-14 22:29"
-HANDTRAPS = ["増殖G", "ドロバ", "マグナ", "看視者", "抹殺"]  # 誘発タグのボタン（3文字でそろえる）。マグナ＝深淵の獣マグナムート、看視者＝墓森の看視者、抹殺＝抹殺の指名者
+APP_VERSION = "2026-12-14 22:33"
+HANDTRAPS = ["増殖G", "ドロバ", "マグナ", "看視者", "抹殺", "うらら", "わらし",  # 誘発タグのボタン（3文字でそろえる）
+             "うさぎ", "ヴェラ", "ニビル", "無限泡", "しぐれ", "クロウ", "ガンマ"]
+# マグナ＝深淵の獣マグナムート／看視者＝墓森の看視者／抹殺＝抹殺の指名者／うらら＝灰流うらら／わらし＝屋敷わらし／
+# うさぎ＝幽鬼うさぎ／ヴェラ＝エフェクト・ヴェーラー／ニビル＝原始生命態ニビル／無限泡＝無限泡影／しぐれ＝朔夜しぐれ／
+# クロウ＝D.D.クロウ／ガンマ＝PSYフレームギア・γ
 UPDATE_URL = "https://raw.githubusercontent.com/osumoutarou-ops/md-recorder/refs/heads/main/md_recorder.pyw"  # 新しい版を取りに行く場所
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 SUB_DIR = "中身"  # MD録画.bat 以外は、このフォルダにまとめる
@@ -3532,12 +3536,14 @@ class App:
         self.link_cur_opp(True)  # 次の試合が始まるまでは、今の試合用の欄＝直前の試合用の欄
         self.refresh_opps()
         self.l_ht = tk.Frame(lf_last)  # 誘発タグのボタン（「誘発タグを使う」のときだけ出す）
-        tk.Label(self.l_ht, text="🏷 誘発", font=("Yu Gothic UI", 10)).pack(side="left")
+        tk.Label(self.l_ht, text="🏷 誘発", font=("Yu Gothic UI", 10)).pack(side="left", anchor="n", pady=(3, 0))
+        htg = tk.Frame(self.l_ht)  # ボタンは7こずつ折りかえして並べる
+        htg.pack(side="left", padx=(6, 0))
         self.ht_btns = {}
-        for name in HANDTRAPS:  # ボタンはソフトに書きこんだ一覧（更新で増える）
-            b = tk.Button(self.l_ht, text=name, width=6, relief="raised", bg="#f0f0f0",
+        for i, name in enumerate(HANDTRAPS):  # ボタンはソフトに書きこんだ一覧（更新で増える）
+            b = tk.Button(htg, text=name, width=6, relief="raised", bg="#f0f0f0",
                           command=lambda n=name: self.toggle_ht(n))
-            b.pack(side="left", padx=(6, 0))
+            b.grid(row=i // 7, column=i % 7, padx=(0, 4), pady=(0, 3))
             self.ht_btns[name] = b
         self.add_tip(self.l_ht, "直前の試合で見た（使われた）誘発を押す。もう一度押すと消える")
         lb_ = tk.Frame(lf_last)
