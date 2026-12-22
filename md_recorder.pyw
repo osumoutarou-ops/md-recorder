@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-22 22:20"
+APP_VERSION = "2026-12-23 05:40"
 HANDTRAPS = ["増G", "ドロバ", "うらら", "わらし", "うさぎ", "しぐれ", "マグナ",  # 誘発タグのボタン（3文字でそろえる）
              "ヴェーラ", "無限泡", "ニビル", "フワロス", "プルリア", "ガンマ", "抹殺",
              "インパ", "パージ", "ドミズパ", "DDク", "墓守看"]  # 抹殺〜ドミズパ＝魔法・罠
@@ -115,7 +115,7 @@ RESULT_LABEL = {"none": "", "win": "勝ち", "lose": "負け", "draw": "引き�
 # 勝率に数えない種類（合図の result → 戦績の「種類」）
 EXTRA_KINDS = {"replay": "リプレイ", "training": "トレーニング"}
 KIND_ICON = {"リプレイ": "🎞", "トレーニング": "🏋"}
-DECK_PH = "デッキ名を入力してください"
+DECK_PH = "🤖 自動判別"  # 自分のデッキの欄が空＝デッキを自動で判別する（一覧の「🤖 自動判別」を選んでも空になる）
 OPP_PH = "選択してください"  # 相手の欄が空のときにうすく出す文字  # デッキの欄が空のときにうすく出す文字
 EVENT_NAMES = ("イベント", "デュエルトライアル")  # 前の版で「その他」として登録した、この名前の合図は「イベント」にする
 # モードの合図（result → 戦績の「モード」）
@@ -657,6 +657,393 @@ def load_templates(conf):
 
 
 # ------------------------------------------------------------ 合図を書き出す・読みこむ・配る
+# ------------------------------------------------------------ デッキの自動判別
+# 中身\デッキ画像 にある、ニューロンのデッキ画像（かゲームのデッキ画面のスクショ）をカード1枚ずつに切り分けて覚え、
+# 試合中に相手と自分の場のカードを見て、どのデッキかを当てる
+DECK_DIR = os.path.join(APP_DIR, "デッキ画像")
+DECK_INDEX = "一覧.json"  # ファイル名 → デッキ名（同じデッキの画像が何枚あってもよい）
+DECK_CACHE = "_覚えたカード.npz"
+DECK_CACHE_VER = 3
+ART_SIZE = 40  # カードの絵をこの大きさにそろえて比べる
+ART_NEURON = (0.096, 0.16, 0.904, 0.70)  # カードの中の絵の場所（ニューロンの画像・場のカード）
+ART_GAME = (0.10, 0.17, 0.93, 0.72)  # ゲームのデッキ画面のカード
+MATCH_MIN, MATCH_GAP = 0.65, 0.20  # この似かた以上で、ほかのカードより0.2以上高ければ「そのカード」
+# 自分の場（下半分。カードはまっすぐ見える）。1600x900 での、カードのまん中と大きさ
+MY_ZONES = ([(f"自魔法罠{i + 1}", x, 715, 90, 120, None) for i, x in enumerate((500, 650, 800, 950, 1100))] +
+            [(f"自モンスター{i + 1}", x, 558, 96, 132, (140, 96)) for i, x in enumerate((508, 654, 800, 946, 1092))] +
+            [("自フィールド魔法", 382, 557, 84, 112, None)])
+
+
+def art_vec(arr, af=ART_NEURON):
+    """カードの画像（numpy 配列）から絵の部分を切り出し、比べるための形（明るさをそろえた小さな絵）にする"""
+    h, w = arr.shape[:2]
+    a = arr[int(af[1] * h):int(af[3] * h), int(af[0] * w):int(af[2] * w)]
+    if a.shape[0] < 8 or a.shape[1] < 8:
+        return None
+    v = np.asarray(Image.fromarray(np.ascontiguousarray(a)).resize((ART_SIZE, ART_SIZE), Image.BOX), dtype=np.float32)
+    v -= v.mean(axis=(0, 1))
+    n = float(np.sqrt((v * v).sum()))
+    return v / n if n > 0 else v
+
+
+def split_neuron(im):
+    """ニューロンのデッキ画像 → [(x0, y0, x1, y1, エクストラか)]。
+    「メインデッキ」「エクストラデッキ」の水色のわくを目じるしに、1段10枚・段の間かく154（幅1080のとき）で数える"""
+    im = im.convert("RGB")
+    W, H = im.size
+    s = W / 1080.0
+    a = np.asarray(im).astype(np.int16)
+    cy = ((a[:, :, 2] > 180) & (a[:, :, 1] > 160) & (a[:, :, 0] < 210)).mean(axis=1)
+    lines = []
+    for y in range(H):
+        if cy[y] > 0.6:
+            if lines and y - lines[-1][1] <= 2:
+                lines[-1][1] = y
+            else:
+                lines.append([y, y])
+    heads = []
+    for t, b in zip(lines, lines[1:]):
+        mid = a[int(t[1] + 8 * s):int(b[0] - 8 * s), int(500 * s):int(1000 * s)]
+        if 36 * s <= b[0] - t[1] <= 52 * s and t[1] - t[0] < 8 * s and b[1] - b[0] < 8 * s and mid.size and mid.mean() < 70:
+            heads.append((t[0], b[1]))  # 中が暗い紺色＝見出しのわく（ペンデュラムのカードの帯とまちがえない）
+    cells = []
+    for i, (ht, hb) in enumerate(heads):
+        top = hb + 5 * s
+        end = heads[i + 1][0] if i + 1 < len(heads) else H
+        extra = i >= 1  # 2つ目の見出しから下はエクストラデッキ
+        k = 0
+        while top + 154 * s * k + 140 * s <= end + 6 * s:
+            y0 = top + 154 * s * k
+            k += 1
+            got = 0
+            for c in range(10):
+                x0 = (4 + 108 * c) * s
+                blk = a[int(y0 + 5 * s):int(y0 + 140 * s), int(x0 + 5 * s):int(x0 + 95 * s)]
+                if blk.size and blk.mean() > 70 and blk.std() > 30:
+                    cells.append((int(x0), int(y0), int(x0 + 104 * s), int(y0 + 152 * s), extra))
+                    got += 1
+            if got == 0:
+                break
+    return cells
+
+
+def split_game(im):
+    """ゲームのデッキ画面のスクショ → [(x0, y0, x1, y1, エクストラか)]。明るい帯（段）を、カードの形で等分する"""
+    g = np.asarray(im.convert("L")).astype(np.int16)
+    H, W = g.shape
+    py = (g > 45).mean(axis=1)
+    rows = []
+    i = 0
+    while i < H:
+        if py[i] > 0.25:
+            j = i
+            while j < H and py[j] > 0.25:
+                j += 1
+            rows.append((i, j))
+            i = j
+        else:
+            i += 1
+    hs = [b - a_ for a_, b in rows if b - a_ >= H * 0.06]
+    if not hs:
+        return []
+    hm = float(np.median(hs))
+    rows = [(a_, b) for a_, b in rows if abs((b - a_) - hm) <= 0.15 * hm]
+    boxes = []
+    cut = None  # 段のあいだが大きくあいたところから下がエクストラ
+    for (a0, b0), (a1, b1) in zip(rows, rows[1:]):
+        if a1 - b0 > 0.5 * hm:
+            cut = a1
+    for y0, y1 in rows:
+        h = y1 - y0
+        px = g[y0 + 4:y1 - 4].mean(axis=0)
+        xs = np.where(px > 45)[0]
+        if len(xs) == 0:
+            continue
+        segs = []
+        st = pv = xs[0]
+        for x in xs[1:]:
+            if x - pv > 8:
+                segs.append((st, pv + 1))
+                st = x
+            pv = x
+        segs.append((st, pv + 1))
+        for x0, x1 in segs:
+            n = int(round((x1 - x0) / (0.66 * h + 2)))
+            if n < 1:
+                continue
+            p = (x1 - x0) / n
+            for k in range(n):
+                boxes.append((int(x0 + k * p), y0, int(x0 + (k + 1) * p - 2), y1, bool(cut and y0 >= cut)))
+    return boxes
+
+
+def deck_name_of_file(fn, index):
+    """ファイル名からデッキ名（一覧.json にあればそれ）。例：02_光と闇の儀式_ディアベル.jpg → 光と闇の儀式（ディアベル）"""
+    if fn in index:
+        return index[fn]
+    b = os.path.splitext(fn)[0]
+    b = re.sub(r"^\d+_", "", b)
+    b = re.sub(r"_\d+$", "", b)  # 同じデッキの2枚目（_2）
+    if "_" in b:
+        b = b.replace("_", "（", 1) + "）"
+    return b
+
+
+class DeckDB:
+    """覚えたカード：同じ絵はまとめて1つにし、どのデッキに何枚入っているかを持つ"""
+
+    def __init__(self):
+        self.ready = False
+        self.arts = None  # (カード数, 40, 40, 3)
+        self.cnt = []  # カードごとの {デッキ名: 枚数}
+        self.extra = []  # カードごとに、エクストラデッキのカードか
+        self.size = {}  # デッキ名 → 枚数
+        self.lock = threading.Lock()
+
+    def files(self):
+        try:
+            return sorted(f for f in os.listdir(DECK_DIR) if f.lower().endswith((".jpg", ".jpeg", ".png")))
+        except Exception:
+            return []
+
+    def load(self):
+        try:
+            self._load()
+        except Exception:
+            log("デッキの画像を読めません: " + traceback.format_exc(limit=2))
+
+    def _load(self):
+        fs = self.files()
+        if not fs:
+            with self.lock:
+                self.ready = False
+            return
+        try:
+            with open(os.path.join(DECK_DIR, DECK_INDEX), encoding="utf-8") as f:
+                index = json.load(f)
+        except Exception:
+            index = {}
+        sig = json.dumps([DECK_CACHE_VER, [(f, os.path.getsize(os.path.join(DECK_DIR, f)), deck_name_of_file(f, index)) for f in fs]],
+                         ensure_ascii=False)
+        cache = os.path.join(DECK_DIR, DECK_CACHE)
+        try:
+            z = np.load(cache, allow_pickle=False)
+            if str(z["sig"]) == sig:
+                meta = json.loads(str(z["meta"]))
+                with self.lock:
+                    self.arts = z["arts"].astype(np.float32)
+                    self.cnt, self.extra, self.size = meta["cnt"], meta["extra"], meta["size"]
+                    self.ready = True
+                log(f"デッキの判別：{len(self.size)}デッキ・{len(self.cnt)}種類のカードを読みました（覚えておいた分）")
+                return
+        except Exception:
+            pass
+        t0 = time.time()
+        vecs, owner, ext = [], [], []
+        for fn in fs:
+            name = deck_name_of_file(fn, index)
+            try:
+                im = Image.open(os.path.join(DECK_DIR, fn)).convert("RGB")
+            except Exception:
+                continue
+            game = fn.lower().endswith(".png") and not split_neuron(im)
+            cells = split_game(im) if game else split_neuron(im)
+            a = np.asarray(im)
+            for x0, y0, x1, y1, ex in cells:
+                v = art_vec(a[y0:y1, x0:x1], ART_GAME if game else ART_NEURON)
+                if v is not None:
+                    vecs.append(v)
+                    owner.append(name)
+                    ext.append(ex)
+        if not vecs:
+            return
+        A = np.stack(vecs).reshape(len(vecs), -1)
+        sim = A @ A.T
+        uid = [-1] * len(vecs)
+        reps = []
+        for i in range(len(vecs)):  # 似かた0.85以上は同じカード
+            for j in reps:
+                if sim[i, j] > 0.85:
+                    uid[i] = uid[j]
+                    break
+            else:
+                uid[i] = len(reps)
+                reps.append(i)
+        cnt = [dict() for _ in reps]
+        extra = [True for _ in reps]
+        size = {}
+        for i, u in enumerate(uid):
+            cnt[u][owner[i]] = cnt[u].get(owner[i], 0) + 1
+            if not ext[i]:
+                extra[u] = False
+            size[owner[i]] = size.get(owner[i], 0) + 1
+        arts = np.stack([vecs[i] for i in reps])
+        with self.lock:
+            self.arts, self.cnt, self.extra, self.size = arts, cnt, extra, size
+            self.ready = True
+        try:
+            np.savez_compressed(cache, arts=arts.astype(np.float16), sig=np.array(sig),
+                                meta=np.array(json.dumps({"cnt": cnt, "extra": extra, "size": size}, ensure_ascii=False)))
+        except Exception:
+            pass
+        log(f"デッキの判別：{len(size)}デッキ・{len(reps)}種類のカードを覚えました（{time.time() - t0:.1f}秒）")
+
+
+def _identify(self, card):
+    """場のカード1枚（まっすぐに直した numpy 配列）→ (いちばん似ているカード番号, 似かた, ほかのカードでいちばんの似かた)"""
+    with self.lock:
+        arts = self.arts
+    if arts is None:
+        return None
+    h, w = card.shape[:2]
+    A = arts.reshape(len(arts), -1)
+    best = None
+    cw0, ch0 = (ART_NEURON[2] - ART_NEURON[0]) * w, (ART_NEURON[3] - ART_NEURON[1]) * h
+    for sc in (0.94, 1.0, 1.06):  # 少し大きさと位置をずらしながら比べる
+        cw, ch = cw0 * sc, ch0 * sc
+        for dx in (-3, 0, 3):
+            for dy in (-3, 0, 3):
+                x0 = ART_NEURON[0] * w + (cw0 - cw) / 2 + dx
+                y0 = ART_NEURON[1] * h + (ch0 - ch) / 2 + dy
+                a = card[int(max(0, y0)):int(y0 + ch), int(max(0, x0)):int(x0 + cw)]
+                if a.shape[0] < 8 or a.shape[1] < 8:
+                    continue
+                s_ = A @ art_vec(a, (0, 0, 1, 1)).reshape(-1)
+                best = s_ if best is None else np.maximum(best, s_)
+    if best is None:
+        return None
+    k = int(best.argmax())
+    top = float(best[k])
+    best[k] = -1.0
+    return k, top, float(best.max()) if len(best) > 1 else 0.0
+
+
+DeckDB.identify = _identify
+
+DECK_DB = DeckDB()
+
+
+def judge_deck(db, seen):
+    """見えたカード（カード番号の集まり）から、どのデッキか。返り値：デッキ名 / なかまの名前 / None（分からない）
+    ・そのカードが各デッキに何枚入っているかで、いちばんそれらしいデッキを選ぶ（2番目の5倍以上なら決める）
+    ・エクストラデッキのカード（いろいろなデッキに入る）は弱い決め手。エクストラのカード1枚だけでは決めない
+    ・光と闇の儀式（巳剣）と（ブラマジ）のように型ちがいで決めきれないときは「光と闇の儀式」まで"""
+    if not seen or not db.ready:
+        return None
+    strong = len(seen) >= 2 or not all(db.extra[g] for g in seen)
+    if not strong:
+        return None
+    ll = {}
+    for d, n in db.size.items():
+        s = 0.0
+        for g in seen:
+            eps = 0.2 if db.extra[g] else 0.05
+            s += math.log((db.cnt[g].get(d, 0) + eps) / n)
+        ll[d] = s
+    o = sorted(ll.items(), key=lambda kv: -kv[1])
+    if len(o) == 1 or o[0][1] - o[1][1] >= math.log(5):
+        return o[0][0]
+    close = [d for d, x in o if o[0][1] - x < math.log(5)]
+    fam = close[0].split("（")[0]
+    if all("（" in d and d.split("（")[0] == fam for d in close):
+        return fam
+    return None
+
+
+class AutoDeck(threading.Thread):
+    """試合中に、ときどき（1秒に1回くらい）場のカードを見て、相手と自分のデッキを判別する"""
+
+    def __init__(self, app):
+        super().__init__(daemon=True)
+        self.app = app
+        self.q = queue.Queue(maxsize=1)
+        self.reset()
+
+    def reset(self):
+        self.gen = getattr(self, "gen", 0) + 1
+        self.seen = {"opp": {}, "me": {}}  # カード番号 → 見た回数
+        self.sigs = {}  # マスごとの、前に見た小さな絵（変わったときだけ調べなおす）
+        self.verdict = {"opp": None, "me": None}
+        self.last = 0.0
+
+    def feed(self, img):
+        """見張りから試合中の画面をもらう（調べているあいだに来た画面は捨てる）"""
+        now = time.time()
+        if img is None or now - self.last < 1.0 or not DECK_DB.ready:
+            return
+        self.last = now
+        try:
+            self.q.put_nowait((self.gen, img))
+        except queue.Full:
+            pass
+
+    def run(self):
+        while True:
+            gen, img = self.q.get()
+            if gen != self.gen:
+                continue
+            try:
+                self.look(gen, img)
+            except Exception:
+                log("デッキの判別でエラー: " + traceback.format_exc(limit=2))
+
+    def zones(self):
+        W0, H0 = BOARD_BASE
+        for n, cx, cy, w, h, alt in OPP_ZONES:
+            side = "opp" if not n.startswith("エクストラ") else None
+            yield n, side, True, (cx, cy, w, h), alt
+        for n, cx, cy, w, h, alt in MY_ZONES:
+            yield n, "me", False, (cx, cy, w, h), alt
+
+    def look(self, gen, img):
+        W, H = img.size
+        if abs(W / H - 16 / 9) > 0.05:
+            return  # 画面の形がちがうと、マスの場所がずれる
+        a = np.asarray(img.convert("RGB"))
+        W0, H0 = BOARD_BASE
+        sx, sy = W / W0, H / H0
+        changed = set()
+        for n, side, flip, (cx, cy, w, h), alt in self.zones():
+            if side is None:  # エクストラモンスターゾーン：持ち主を見分ける
+                o = emz_owner(img, n)
+                if o is None:
+                    self.sigs.pop(n, None)
+                    continue
+                side, flip = ("opp", True) if o == "相手" else ("me", False)
+            for lying in ((False, True) if alt else (False,)):
+                ww, hh = alt if lying else (w, h)
+                crop = a[int((cy - hh / 2) * sy):int((cy + hh / 2) * sy), int((cx - ww / 2) * sx):int((cx + ww / 2) * sx)]
+                if crop.size == 0 or crop.std() < 20:
+                    continue  # 何もない（暗い画面など）
+                key = (n, lying)
+                small = np.asarray(Image.fromarray(crop).convert("L").resize((12, 12), Image.BOX), dtype=np.float32)
+                prev = self.sigs.get(key)
+                if prev is not None and np.abs(prev - small).mean() < 6:
+                    continue  # 前と同じカード
+                self.sigs[key] = small
+                cards = []
+                if lying:  # 守備表示：横向きのカードを縦に直す（向きはどちらか分からないので両方）
+                    cards = [np.rot90(crop, 1), np.rot90(crop, 3)]
+                else:
+                    cards = [crop[::-1, ::-1] if flip else crop]
+                for c in cards:
+                    r = DECK_DB.identify(np.ascontiguousarray(c))
+                    if r and r[1] >= MATCH_MIN and r[1] - r[2] >= MATCH_GAP:
+                        if gen != self.gen:
+                            return
+                        self.seen[side][r[0]] = self.seen[side].get(r[0], 0) + 1
+                        changed.add(side)
+                        break
+        for side in changed:
+            v = judge_deck(DECK_DB, set(self.seen[side]))
+            if v != self.verdict[side]:
+                self.verdict[side] = v
+                if v:
+                    log(f"デッキの判別：{'相手' if side == 'opp' else '自分'}は「{v}」（見えたカード {len(self.seen[side])}枚）")
+                self.app.inbox.put(("autodeck", side, v, len(self.seen[side])))
+
+
+import math
 import zipfile
 import hashlib
 
@@ -1028,6 +1415,46 @@ def merge_signals(conf, remote, imgs):
     return changed
 
 
+def fetch_decks():
+    """GitHub に置いたデッキの画像（decks/）を取ってきて、中身\\デッキ画像 を同じにする。変わったら True"""
+    if not UPDATE_URL or os.path.exists(OWNER_MARK):
+        return False
+    base = UPDATE_URL.rsplit("/", 1)[0] + "/decks/"
+    try:
+        def get(name):
+            req = urllib.request.Request(base + urllib.request.quote(name),
+                                         headers={"User-Agent": "MDRecorder", "Cache-Control": "no-cache"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.read()
+        files = json.loads(get("_files.json").decode("utf-8-sig"))  # ファイル名 → sha1
+        os.makedirs(DECK_DIR, exist_ok=True)
+        changed = False
+        for fn, sha in files.items():
+            fn = os.path.basename(fn)
+            lp = os.path.join(DECK_DIR, fn)
+            try:
+                with open(lp, "rb") as f:
+                    same = hashlib.sha1(f.read()).hexdigest() == sha
+            except Exception:
+                same = False
+            if not same:
+                data = get(fn)
+                with open(lp + ".tmp", "wb") as f:
+                    f.write(data)
+                os.replace(lp + ".tmp", lp)
+                changed = True
+        for fn in os.listdir(DECK_DIR):  # 配る人が消した画像は消す
+            if fn.lower().endswith((".jpg", ".jpeg", ".png", ".json")) and fn not in files:
+                os.remove(os.path.join(DECK_DIR, fn))
+                changed = True
+        if changed:
+            log("デッキの判別：デッキの画像を新しくしました")
+        return changed
+    except Exception:
+        log("デッキの画像の更新を確認できません: " + traceback.format_exc(limit=1))
+        return False
+
+
 def is_archived(r):
     """アーカイブした試合（戦績画面にふだんは出さない・数えない）"""
     return (r.get("アーカイブ") or "").strip() == "1"
@@ -1039,18 +1466,13 @@ def no_text(r):
     return f"No.{int(v):05d}" if v.isdigit() else ""
 
 
-OPP_PRESET = [  # 相手のデッキの候補（環境のTier順：AppMedia 2026/12/11 の表より。Tier外はあとに）
-    # Tier1
-    "光と闇の儀式", "光と闇の儀式（巳剣）", "光と闇の儀式（烙印）", "光と闇の儀式（ブラマジ）", "ドラゴンテイル",
-    # Tier2
-    "三幻魔", "閃刀姫", "ヤミー", "エルフーン", "リシド", "M∀LICE", "獄神", "エルフェンノーツ", "六花",
-    # Tier3
-    "十二絢嵐", "ドゥームズ", "破械", "道化の一座", "アルトメギア", "烙印", "VSK9", "天盃龍", "磁石の戦士",
-    "ブリッツクリーク", "妖精伝姫", "ティアラメンツ",
-    # Tier4
-    "巳剣", "ウィッチクラフト", "召喚獣", "スネークアイ", "ブルーアイズ", "ラビュリンス", "月光", "オルフェゴール",
-    # Tier外
-    "列車", "シンクロン", "竜剣士", "テラナイト", "幻影騎士団", "レッド・デーモン", "覇王魔術師", "HERO", "ジェムナイト", "白き森", "エニアクラフト", "ライトロード",
+OPP_PRESET = [  # 相手のデッキの候補（Claude のドキュメント「相手デッキの候補」の順。デッキの自動判別で出る名前もふくむ）
+    "光と闇の儀式", "光と闇の儀式（巳剣）", "光と闇の儀式（烙印）", "光と闇の儀式（ブラマジ）", "光と闇の儀式（ディアベル）",
+    "光と闇の儀式（閃刀姫）", "ドラゴンテイル", "三幻魔", "閃刀姫", "ヤミー", "エルフーン", "リシド", "M∀LICE", "獄神", "六花",
+    "十二絢嵐", "ドゥームズ", "破械", "道化の一座", "アルトメギア", "烙印", "VSK9", "天盃龍", "磁石の戦士", "ブリッツクリーク",
+    "妖精伝姫", "ティアラメンツ", "巳剣", "巳剣ライゼ", "ウィッチクラフト", "召喚獣", "ブルーアイズ", "ラビュリンス", "月光",
+    "オルフェゴール", "列車", "シンクロン", "竜剣士", "幻影騎士団", "レッド・デーモン", "覇王魔術師", "HERO", "ジェムナイト",
+    "白き森", "エニアクラフト", "ライトロード", "天気", "ドラグマ", "空牙団K9",
 ]
 OPP_LAST = ["その他", "不明"]  # いつもいちばん下
 
@@ -2110,7 +2532,10 @@ class Watcher(threading.Thread):
         def deck_for(mode_):
             """この試合のデッキ：ランクならランク用、DCならDC用、ほかは覚えているモードのほう（なければランク用）"""
             m_ = mode_ if mode_ in ("rank", "dc") else (cur_mode[0] if cur_mode[0] in ("rank", "dc") else "rank")
-            return conf.get(f"deck_{m_}", conf.get("deck", "")) or ""
+            d_ = (conf.get(f"deck_{m_}", conf.get("deck", "")) or "").replace(DECK_PH, "").strip()
+            if not d_:  # デッキを決めていない＝自動で判別したデッキ
+                d_ = self.app.autodeck.verdict.get("me") or ""
+            return d_
 
         def do_stop(reason):
             nonlocal rec, end_at, cooldown_until, armed, rec_manual
@@ -2252,6 +2677,7 @@ class Watcher(threading.Thread):
                                         self.send("save_dir_changed", *rec.save_dir_changed)
                                     rec_manual = True
                                     end_at = None
+                                    self.app.autodeck.reset()
                                     self.send("recording", rec.started_at, True, False)
                                 else:
                                     rec = None
@@ -2304,6 +2730,8 @@ class Watcher(threading.Thread):
                         img = game_image(sct, hwnd, crect)
                     except Exception:
                         img = None
+                    if img is not None and elapsed > 3:
+                        self.app.autodeck.feed(img)  # ときどき場のカードを見て、デッキを判別する
                 m_ = check_mode(img, now)
                 if m_:
                     rec_mode[0] = m_
@@ -2502,6 +2930,7 @@ class Watcher(threading.Thread):
                     order_manual[0] = None
                     self.send("order", rec_order[0])
                     rec_start_armed, rec_start_hits = False, 0
+                    self.app.autodeck.reset()
                     self.send("recording", rec.started_at, False, bool(getattr(rec, "novideo", False)))
                 else:
                     rec = None
@@ -3647,6 +4076,14 @@ class App:
         self.refresh_stats()
         self.fit_window()
         self.conf["compact"] = False  # 開いたときはいつも大きい状態
+        self.autodeck = AutoDeck(self)  # 試合中に場のカードを見て、デッキを判別する
+        self.autodeck.start()
+        self.opp_auto = None  # 自動判別で「今の相手」に入れた名前（手で入れた・選んだときはそちらを優先）
+
+        def load_decks():
+            fetch_decks()  # 配る人のデッキの画像を取ってくる（配る人のパソコンでは何もしない）
+            DECK_DB.load()
+        threading.Thread(target=load_decks, daemon=True).start()
         self.watcher = Watcher(self)
         self.watcher.start()
         self.root.after(15000, self.start_update_check)  # 起動して少ししたら、新しい版がないか見に行く
@@ -3782,6 +4219,10 @@ class App:
                                                     self.opp_ph(self.cb_cur_opp, focus=True)), add="+")
         self.cb_cur_opp.bind("<<ComboboxSelected>>", lambda e: self.opp_ph(self.cb_cur_opp), add="+")
         self.add_tip(self.cb_cur_opp, "試合中＝今の試合の相手（試合が終わったら記録）／試合のあと＝直前の試合の相手（選ぶと直す）")
+        self.lbl_auto = tk.Label(rr2, text="", fg="#2060c0")  # 🤖 自動判別中… / 🤖 自動：〇〇
+        self.lbl_auto.pack(side="left")
+        self.add_tip(self.lbl_auto, "試合中に場のカードをときどき見て、相手（と、デッキを決めていないときは自分）のデッキを当てます。"
+                                    "相手の欄に手で入れた・選んだときは、そちらを使います")
         self.btn_cur_memo = tk.Button(rr2, text="📝 メモ", command=self.open_cur_memo)
         self.btn_cur_memo.pack(side="left", padx=(6, 0))
 
@@ -4232,6 +4673,11 @@ class App:
         else:
             self.lbl_cur_opp.pack_forget()
             self.cb_cur_opp.pack_forget()
+        if playing and not self.rec_manual and DECK_DB.ready:
+            if not self.lbl_auto.winfo_manager():
+                self.lbl_auto.pack(side="left", before=self.btn_cur_memo)
+        else:
+            self.lbl_auto.pack_forget()
         if playing and self.conf.get("handtrap_tags"):
             if not self.l_cur_ht.winfo_manager():
                 self.l_cur_ht.pack(fill="x", padx=6, pady=(0, 6), after=self._rr2)
@@ -4351,6 +4797,43 @@ class App:
                     pass
         self._unlock_job = self.root.after(ms, unlock)
 
+    def my_deck_is_auto(self):
+        """今のモードの自分のデッキが決まっていない（＝自動判別）か"""
+        cm = getattr(self, "cur_mode_key", None)
+        k_ = "deck_dc" if cm == "dc" else "deck_rank"
+        return not (self.conf.get(k_, "") or "").replace(DECK_PH, "").strip()
+
+    def on_autodeck(self, side, v):
+        """自動判別の答えが出た／変わった"""
+        if self.rec_since is None or getattr(self, "cur_opp_linked", False):
+            return  # 試合が終わったあとに出た答えは使わない
+        self.auto_v = getattr(self, "auto_v", {"opp": None, "me": None})
+        self.auto_v[side] = v
+        if side == "opp" and v:
+            cur = self.opp_val(self.v_cur_opp)
+            typing = self.cb_cur_opp in self._infocus or focused_widget(self.root) is self.cb_cur_opp
+            if (not cur or cur == self.opp_auto) and not typing:  # 手で入れた・選んだ相手があれば、そちらが優先
+                self.opp_auto = v
+                self.v_cur_opp.set(v)
+                self.opp_ph(self.cb_cur_opp)
+        self.show_auto()
+
+    def show_auto(self):
+        """「🤖 自動判別中…」「🤖 自動：〇〇」の表示"""
+        av = getattr(self, "auto_v", {"opp": None, "me": None})
+        parts = []
+        cur = self.opp_val(self.v_cur_opp)
+        if cur and cur != self.opp_auto:
+            parts.append("相手は手で入れた名前")
+        elif not av.get("opp"):
+            parts.append("相手は判別中…")
+        else:
+            parts.append(f"相手 {av['opp']}")
+        if self.my_deck_is_auto():
+            parts.append(f"自分 {av['me']}" if av.get("me") else "自分は判別中…")
+        self.lbl_auto.config(text="🤖 " + "／".join(parts))
+        self.root.after(30, self.fit_window)
+
     def link_cur_opp(self, on):
         """今の試合用の相手の欄を、直前の試合用とつなぐ（試合と試合のあいだ）／はなす（試合中）"""
         self.cur_opp_linked = on
@@ -4370,6 +4853,8 @@ class App:
             return
         name = self.opp_val(self.v_cur_opp)
         self.register_opp(name)
+        if self.rec_since is not None:
+            self.show_auto()
         if name and not quiet:
             self.sub.config(text=f"🆚 相手「{name}」：この試合が終わったら記録します")
 
@@ -4425,7 +4910,7 @@ class App:
 
     def refresh_decks(self):
         for v_, cb_ in getattr(self, "deck_boxes", {}).values():
-            cb_.config(values=list(self.conf.get("decks", [])))
+            cb_.config(values=[DECK_PH] + list(self.conf.get("decks", [])))  # いちばん上は「🤖 自動判別」
         if getattr(self, "cb_last_deck", None) is not None:
             self.cb_last_deck.config(values=["（なし）"] + list(self.conf.get("decks", [])))
 
@@ -4780,6 +5265,8 @@ class App:
                     lab = TURN_LABEL.get(m[1])
                     self.v_coin.set(f"🪙 {lab}" if lab else "（まだ）")
                 elif k == "mode":
+                    if m[1] in ("rank", "dc"):
+                        self.cur_mode_key = m[1]  # 自分のデッキ（ランク用・DC用）のどちらを使うか
                     if m[1] in EXTRA_KINDS:
                         lab = EXTRA_KINDS[m[1]]
                         self.v_curmode.set(f"{MODE_ICON[lab]} {lab}")
@@ -4813,6 +5300,9 @@ class App:
                     self.rec_since = m[1]
                     self.rec_manual = m[2]
                     self.rec_novideo = len(m) > 3 and m[3]
+                    self.opp_auto = None
+                    self.auto_v = {"opp": None, "me": None}
+                    self.show_auto()
                     self.btn_rec.config(text="■ 録画を止める（F8）")
                     self.sub.config(text="手動で録画中（F8 で止める）" if m[2] else
                                     ("試合中（録画しない設定なので戦績だけ記録します）" if self.rec_novideo else "試合が始まったので録画中"))
@@ -4857,6 +5347,8 @@ class App:
                     lab = RESULT_LABEL.get(m[1], "?")
                     self.root.after(100, lambda lab=lab: self.status.config(
                         text=self.status.cget("text") + f"　{lab}", fg="#8ef0a0"))
+                elif k == "autodeck":
+                    self.on_autodeck(m[1], m[2])
                 elif k == "paused":
                     self.v_paused.set(True)
                     self.root.after(6100, lambda: self.sub.config(text="1試合録ったので停止しました（「見張りを休む」を外すと再開）"))
