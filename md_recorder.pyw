@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-22 22:05"
+APP_VERSION = "2026-12-22 22:20"
 HANDTRAPS = ["増G", "ドロバ", "うらら", "わらし", "うさぎ", "しぐれ", "マグナ",  # 誘発タグのボタン（3文字でそろえる）
              "ヴェーラ", "無限泡", "ニビル", "フワロス", "プルリア", "ガンマ", "抹殺",
              "インパ", "パージ", "ドミズパ", "DDク", "墓守看"]  # 抹殺〜ドミズパ＝魔法・罠
@@ -575,27 +575,34 @@ class Template:
 
 
 # ------------------------------------------------------------ 盤面のマス（相手のカードを探す場所）
-# 1600x900 の画面での、マスのまん中と大きさ（マットが変わっても同じ場所。画面の大きさに合わせて割合で使う）
+# 1600x900 の画面での、相手のカードのまん中と大きさ（カードにぴったり。マットが変わっても同じ場所）
+# 奥の列ほど小さく、まん中に寄って見える。モンスターは守備表示だと横向きになるので、横向きの四角も持つ
+# （相手のカードは上下さかさまに見える）
 BOARD_BASE = (1600, 900)
-_ZX = (523, 661, 800, 939, 1077)
-OPP_ZONES = ([(f"魔法罠{i + 1}", x, 150, 104, 104) for i, x in enumerate(_ZX)] +
-             [(f"モンスター{i + 1}", x, 268, 116, 120) for i, x in enumerate(_ZX)] +
-             [("フィールド魔法", 1200, 265, 96, 108),  # 最終盤面100枚のうち12枚の相手のフィールド魔法で合わせた
-              ("エクストラ左", 661, 410, 116, 120), ("エクストラ右", 939, 410, 116, 120)])
+OPP_ZONES = ([(f"魔法罠{i + 1}", x, 148, 74, 92, None) for i, x in enumerate((534, 667, 800, 933, 1066))] +
+             [(f"モンスター{i + 1}", x, 268, 94, 120, (132, 84)) for i, x in enumerate((521, 661, 800, 939, 1078))] +
+             [("フィールド魔法", 1201, 264, 72, 98, None),
+              ("エクストラ左", 659, 411, 94, 128, (136, 90)), ("エクストラ右", 942, 411, 96, 128, (136, 90))])
 
 
-def opp_zone_rects():
-    """相手のマス：[(名前, (x0, y0, x1, y1) 画面に対する割合)]"""
+def opp_zone_rects(lying=False):
+    """相手のマス：[(名前, (x0, y0, x1, y1) 画面に対する割合)]。lying=True は守備表示（横向き）の四角"""
     W0, H0 = BOARD_BASE
-    return [(n, ((cx - w / 2) / W0, (cy - h / 2) / H0, (cx + w / 2) / W0, (cy + h / 2) / H0))
-            for n, cx, cy, w, h in OPP_ZONES]
+    out = []
+    for n, cx, cy, w, h, alt in OPP_ZONES:
+        if lying:
+            if not alt:
+                continue
+            w, h = alt
+        out.append((n, ((cx - w / 2) / W0, (cy - h / 2) / H0, (cx + w / 2) / W0, (cy + h / 2) / H0)))
+    return out
 
 
 def emz_owner(img, name):
     """エクストラモンスターゾーンのカードがどちらのものか。
     攻撃力の数字が、カードの上に出ていれば相手・下に出ていれば自分。カードがなければ None"""
     W0, H0 = BOARD_BASE
-    cx = {"エクストラ左": 661, "エクストラ右": 939}[name]
+    cx = {"エクストラ左": 659, "エクストラ右": 942}[name]
     a = np.asarray(img.convert("RGB").resize(BOARD_BASE, Image.BILINEAR), dtype=np.int16)
 
     def white(y0, y1):
@@ -2679,7 +2686,7 @@ class ZoneCheckWindow(tk.Toplevel):
         tk.Button(bar, text="📷 今のゲーム画面を撮る", command=self.shoot).pack(side="left")
         tk.Button(bar, text="🖼 画像を開く（最終盤面など）", command=self.open_file).pack(side="left", padx=(6, 0))
         tk.Button(bar, text="閉じる", command=self.destroy).pack(side="right")
-        tk.Label(self, text="赤い四角＝相手のマス（モンスター5・魔法罠5・フィールド魔法1）。\n"
+        tk.Label(self, text="赤い四角＝相手のカードの場所（モンスター5・魔法罠5・フィールド魔法1）。点線は守備表示（横向き）のとき。\n"
                             "まん中のエクストラ2マスは、相手のカードなら赤・自分のカードなら青・空なら灰色。四角がマスからずれていたら教えてください。",
                  justify="left", fg="#444").pack(anchor="w", padx=8)
         self.info = tk.Label(self, text="", justify="left", anchor="w")
@@ -2732,6 +2739,8 @@ class ZoneCheckWindow(tk.Toplevel):
         self.cv.delete("all")
         self.cv.create_image(0, 0, image=self.tkimg, anchor="nw")
         owners = []
+        for name, (x0, y0, x1, y1) in opp_zone_rects(lying=True):  # 守備表示（横向き）のときの四角は点線で
+            self.cv.create_rectangle(x0 * dw, y0 * dh, x1 * dw, y1 * dh, outline="#ffb0c0", width=1, dash=(3, 3))
         for name, (x0, y0, x1, y1) in opp_zone_rects():
             col = "#ff2d55"
             if name.startswith("エクストラ"):
