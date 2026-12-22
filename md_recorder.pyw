@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-15 00:10"
+APP_VERSION = "2026-12-22 21:55"
 HANDTRAPS = ["増G", "ドロバ", "うらら", "わらし", "うさぎ", "しぐれ", "マグナ",  # 誘発タグのボタン（3文字でそろえる）
              "ヴェーラ", "無限泡", "ニビル", "フワロス", "プルリア", "ガンマ", "抹殺",
              "インパ", "パージ", "ドミズパ", "DDク", "墓守看"]  # 抹殺〜ドミズパ＝魔法・罠
@@ -572,6 +572,39 @@ class Template:
             arr = np.asarray(part.resize((nw, nh), Image.BILINEAR), dtype=np.float32)
             best = max(best, self.score_from_region(arr))
         return best
+
+
+# ------------------------------------------------------------ 盤面のマス（相手のカードを探す場所）
+# 1600x900 の画面での、マスのまん中と大きさ（マットが変わっても同じ場所。画面の大きさに合わせて割合で使う）
+BOARD_BASE = (1600, 900)
+_ZX = (523, 661, 800, 939, 1077)
+OPP_ZONES = ([(f"魔法罠{i + 1}", x, 150, 104, 104) for i, x in enumerate(_ZX)] +
+             [(f"モンスター{i + 1}", x, 268, 116, 120) for i, x in enumerate(_ZX)] +
+             [("フィールド魔法", 1205, 268, 104, 116),
+              ("エクストラ左", 661, 410, 116, 120), ("エクストラ右", 939, 410, 116, 120)])
+
+
+def opp_zone_rects():
+    """相手のマス：[(名前, (x0, y0, x1, y1) 画面に対する割合)]"""
+    W0, H0 = BOARD_BASE
+    return [(n, ((cx - w / 2) / W0, (cy - h / 2) / H0, (cx + w / 2) / W0, (cy + h / 2) / H0))
+            for n, cx, cy, w, h in OPP_ZONES]
+
+
+def emz_owner(img, name):
+    """エクストラモンスターゾーンのカードがどちらのものか。
+    攻撃力の数字が、カードの上に出ていれば相手・下に出ていれば自分。カードがなければ None"""
+    W0, H0 = BOARD_BASE
+    cx = {"エクストラ左": 661, "エクストラ右": 939}[name]
+    a = np.asarray(img.convert("RGB").resize(BOARD_BASE, Image.BILINEAR), dtype=np.int16)
+
+    def white(y0, y1):
+        r = a[y0:y1, cx - 60:cx + 60]
+        return float((r.min(axis=2) > 200).mean())
+    up, dn = white(322, 350), white(470, 498)
+    if max(up, dn) < 0.03:
+        return None
+    return "相手" if up > dn else "自分"
 
 
 def yellow_sig(im):
@@ -2632,6 +2665,88 @@ class RegisterDialog(tk.Toplevel):
         self.destroy()
 
 
+# ------------------------------------------------------------ 盤面のマスを確認する画面
+class ZoneCheckWindow(tk.Toplevel):
+    """相手のマス（相手のカードを探す場所）が、ゲーム画面のどこになるかを四角で見せる"""
+
+    def __init__(self, app):
+        super().__init__(app.root)
+        self.app = app
+        self.title("盤面のマスを確認")
+        self.tkimg = None
+        bar = tk.Frame(self)
+        bar.pack(fill="x", padx=8, pady=(8, 4))
+        tk.Button(bar, text="📷 今のゲーム画面を撮る", command=self.shoot).pack(side="left")
+        tk.Button(bar, text="🖼 画像を開く（最終盤面など）", command=self.open_file).pack(side="left", padx=(6, 0))
+        tk.Button(bar, text="閉じる", command=self.destroy).pack(side="right")
+        tk.Label(self, text="赤い四角＝相手のマス（モンスター5・魔法罠5・フィールド魔法1）。\n"
+                            "まん中のエクストラ2マスは、相手のカードなら赤・自分のカードなら青・空なら灰色。四角がマスからずれていたら教えてください。",
+                 justify="left", fg="#444").pack(anchor="w", padx=8)
+        self.info = tk.Label(self, text="", justify="left", anchor="w")
+        self.info.pack(fill="x", padx=8, pady=(2, 4))
+        self.cv = tk.Canvas(self, width=960, height=540, bg="#222", highlightthickness=0)
+        self.cv.pack(padx=8, pady=(0, 8))
+        self.lift()
+        self.focus_force()
+        if find_game_pid():
+            self.after(100, self.shoot)
+        else:
+            self.info.config(text="ゲームが動いていないので、「画像を開く」から最終盤面などの画像を選んでください。")
+
+    def shoot(self):
+        try:
+            pid = find_game_pid()
+            hwnd = find_window_of_pid(pid) if pid else None
+            if not hwnd:
+                self.info.config(text="マスターデュエルの画面が見つかりません。ゲームを起動してから押すか、画像を開いてください。")
+                return
+            img = window_image(hwnd)
+            if img is None:
+                cr = client_rect(hwnd)
+                with mss.mss() as sct:
+                    img = grab(sct, *cr) if cr else None
+            if img is None:
+                self.info.config(text="ゲーム画面を撮れませんでした。")
+                return
+            self.show(img, "今のゲーム画面")
+        except Exception as e:
+            self.info.config(text=f"撮れませんでした：{e}")
+
+    def open_file(self):
+        d0 = os.path.join(self.app.conf.get("save_dir", ""), BOARD_DIR)
+        p = filedialog.askopenfilename(parent=self, title="ゲーム画面の画像を選ぶ", initialdir=d0 if os.path.isdir(d0) else None,
+                                       filetypes=[("画像", "*.png *.jpg *.jpeg *.bmp *.webp"), ("すべて", "*.*")])
+        if not p:
+            return
+        try:
+            self.show(Image.open(p).convert("RGB"), os.path.basename(p))
+        except Exception as e:
+            self.info.config(text=f"開けませんでした：{e}")
+
+    def show(self, img, title):
+        W, H = img.size
+        s = min(960 / W, 540 / H)
+        dw, dh = max(1, int(W * s)), max(1, int(H * s))
+        self.tkimg = ImageTk.PhotoImage(img.resize((dw, dh), Image.BILINEAR))
+        self.cv.config(width=dw, height=dh)
+        self.cv.delete("all")
+        self.cv.create_image(0, 0, image=self.tkimg, anchor="nw")
+        owners = []
+        for name, (x0, y0, x1, y1) in opp_zone_rects():
+            col = "#ff2d55"
+            if name.startswith("エクストラ"):
+                o = emz_owner(img, name)
+                owners.append(f"{name}：{o or '空'}")
+                col = {"相手": "#ff2d55", "自分": "#3a8dff"}.get(o, "#9a9a9a")
+            self.cv.create_rectangle(x0 * dw, y0 * dh, x1 * dw, y1 * dh, outline=col, width=2)
+            self.cv.create_text((x0 + x1) / 2 * dw, y1 * dh - 2, text=name.replace("モンスター", "モ").replace("魔法罠", "魔罠"),
+                                fill="white", anchor="s", font=("Yu Gothic UI", 8, "bold"))
+        warn = ""
+        if abs(W / H - 16 / 9) > 0.02:
+            warn = f"\n⚠ 画面の形が 16:9 ではありません（{W}×{H}）。四角がずれているかもしれません"
+        self.info.config(text=f"{title}（{W}×{H}）　" + "　".join(owners) + warn)
+
+
 # ------------------------------------------------------------ 通知領域（時計の横）のアイコン
 def pythonexe_path():
     d, b = os.path.split(sys.executable)
@@ -3741,6 +3856,7 @@ class App:
         b = tk.Frame(lf)
         b.pack(fill="x", padx=6, pady=(0, 6))
         tk.Button(b, text="画像から登録", command=self.from_file).pack(side="left")
+        tk.Button(b, text="🃏 盤面のマスを確認", command=lambda: ZoneCheckWindow(self)).pack(side="left", padx=(6, 0))
         tk.Button(b, text="消す", command=self.delete_tpl).pack(side="right")
         tk.Label(lf, text="Steamの F12 で撮ったスクショからも登録できます。",
                  fg="#555", justify="left").pack(anchor="w", padx=6, pady=(0, 4))
