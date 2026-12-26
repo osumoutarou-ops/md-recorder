@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-26 18:40"
+APP_VERSION = "2026-12-26 18:50"
 HANDTRAPS = ["増G", "ドロバ", "うらら", "わらし", "うさぎ", "しぐれ", "マグナ",  # 誘発タグのボタン（3文字でそろえる）
              "ヴェーラ", "無限泡", "ニビル", "フワロス", "プルリア", "ガンマ", "抹殺",
              "インパ", "パージ", "ドミズパ", "DDク", "墓守看"]  # 抹殺〜ドミズパ＝魔法・罠
@@ -1375,6 +1375,40 @@ def check_update(conf):
 
 
 OWNER_MARK = os.path.join(APP_DIR, "配る人.txt")  # このファイルがあるパソコンは「配る人」（合図を取りに行かない）
+
+
+COUNT_URL = "https://github.com/osumoutarou-ops/md-recorder/releases/download/count/"  # 使っている人の数を数える場所（GitHubのリリース）
+COUNT_PATH = os.path.join(APP_DIR, "_数え.json")
+
+
+def count_ping():
+    """使っている人の数を数えるため、GitHubのリリースの小さなファイルを取る（名前などは何も送らない）。
+    first.txt＝そのパソコンで初めて1回だけ（入れた人の数）／daily.txt＝1日1回（その日に使った人の数）。配る人のパソコンでは数えない"""
+    if os.path.exists(OWNER_MARK):
+        return
+    try:
+        with open(COUNT_PATH, encoding="utf-8") as f:
+            st = json.load(f)
+    except Exception:
+        st = {}
+    today = time.strftime("%Y-%m-%d")
+    todo = ([] if st.get("first") else ["first"]) + ([] if st.get("day") == today else ["daily"])
+    for name in todo:
+        try:
+            req = urllib.request.Request(COUNT_URL + name + ".txt", headers={"User-Agent": "MDRecorder"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                r.read()
+            if name == "first":
+                st["first"] = today
+            else:
+                st["day"] = today
+        except Exception:
+            pass
+    try:
+        with open(COUNT_PATH, "w", encoding="utf-8") as f:
+            json.dump(st, f)
+    except Exception:
+        pass
 
 
 def fetch_signals():
@@ -4666,6 +4700,7 @@ class App:
         def run():
             r = check_update(self.conf)
             self.inbox.put(("update", r, manual))
+            count_ping()  # 使っている人の数を数える（1日1回だけ）
             sig = fetch_signals()  # 合図も新しくなっていないか
             if sig:
                 self.inbox.put(("signals", sig))
