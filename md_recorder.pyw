@@ -50,7 +50,7 @@ except Exception as _e:
     sys.exit(1)
 
 APP_NAME = "MD録画"
-APP_VERSION = "2026-12-23 05:40"
+APP_VERSION = "2026-12-26 18:40"
 HANDTRAPS = ["増G", "ドロバ", "うらら", "わらし", "うさぎ", "しぐれ", "マグナ",  # 誘発タグのボタン（3文字でそろえる）
              "ヴェーラ", "無限泡", "ニビル", "フワロス", "プルリア", "ガンマ", "抹殺",
              "インパ", "パージ", "ドミズパ", "DDク", "墓守看"]  # 抹殺〜ドミズパ＝魔法・罠
@@ -923,6 +923,23 @@ DeckDB.identify = _identify
 DECK_DB = DeckDB()
 
 
+def guess_deck(db, seen):
+    """まだ決めきれないときの「いちばんそれらしいデッキ」（仮）。カードが1枚も見えていなければ None"""
+    if not seen or not db.ready:
+        return None
+    ll = {}
+    for d, n in db.size.items():
+        ll[d] = sum(math.log((db.cnt[g].get(d, 0) + (0.2 if db.extra[g] else 0.05)) / n) for g in seen)
+    o = sorted(ll.items(), key=lambda kv: -kv[1])
+    close = [d for d, x in o if o[0][1] - x < math.log(2)]  # 2倍以内で並んでいるデッキ
+    fam = close[0].split("（")[0]
+    if len(close) > 1 and all(d.split("（")[0] == fam for d in close):
+        return fam
+    if len(close) > 3:
+        return None  # 候補が多すぎる（共通のカードしか見えていない）
+    return "・".join(close[:2]) if len(close) > 1 else close[0]
+
+
 def judge_deck(db, seen):
     """見えたカード（カード番号の集まり）から、どのデッキか。返り値：デッキ名 / なかまの名前 / None（分からない）
     ・そのカードが各デッキに何枚入っているかで、いちばんそれらしいデッキを選ぶ（2番目の5倍以上なら決める）
@@ -964,6 +981,7 @@ class AutoDeck(threading.Thread):
         self.seen = {"opp": {}, "me": {}}  # カード番号 → 見た回数
         self.sigs = {}  # マスごとの、前に見た小さな絵（変わったときだけ調べなおす）
         self.verdict = {"opp": None, "me": None}
+        self.guess = {"opp": None, "me": None}  # 決まるまでの候補（仮）
         self.last = 0.0
 
     def feed(self, img):
@@ -1036,11 +1054,13 @@ class AutoDeck(threading.Thread):
                         break
         for side in changed:
             v = judge_deck(DECK_DB, set(self.seen[side]))
-            if v != self.verdict[side]:
-                self.verdict[side] = v
-                if v:
+            g_ = None if v else guess_deck(DECK_DB, set(self.seen[side]))
+            if v != self.verdict[side] or g_ != self.guess[side]:
+                if v and v != self.verdict[side]:
                     log(f"デッキの判別：{'相手' if side == 'opp' else '自分'}は「{v}」（見えたカード {len(self.seen[side])}枚）")
-                self.app.inbox.put(("autodeck", side, v, len(self.seen[side])))
+                self.verdict[side] = v
+                self.guess[side] = g_
+                self.app.inbox.put(("autodeck", side, v, len(self.seen[side]), g_))
 
 
 import math
@@ -4803,12 +4823,14 @@ class App:
         k_ = "deck_dc" if cm == "dc" else "deck_rank"
         return not (self.conf.get(k_, "") or "").replace(DECK_PH, "").strip()
 
-    def on_autodeck(self, side, v):
-        """自動判別の答えが出た／変わった"""
+    def on_autodeck(self, side, v, guess=None):
+        """自動判別の答えが出た／変わった（guess＝まだ決めきれないときの候補）"""
         if self.rec_since is None or getattr(self, "cur_opp_linked", False):
             return  # 試合が終わったあとに出た答えは使わない
         self.auto_v = getattr(self, "auto_v", {"opp": None, "me": None})
+        self.auto_g = getattr(self, "auto_g", {"opp": None, "me": None})
         self.auto_v[side] = v
+        self.auto_g[side] = guess
         if side == "opp" and v:
             cur = self.opp_val(self.v_cur_opp)
             typing = self.cb_cur_opp in self._infocus or focused_widget(self.root) is self.cb_cur_opp
@@ -4830,7 +4852,13 @@ class App:
         else:
             parts.append(f"相手 {av['opp']}")
         if self.my_deck_is_auto():
-            parts.append(f"自分 {av['me']}" if av.get("me") else "自分は判別中…")
+            ag = getattr(self, "auto_g", {})
+            if av.get("me"):
+                parts.append(f"自分 {av['me']}")
+            elif ag.get("me"):
+                parts.append(f"自分は判別中…（仮：{ag['me']}）")  # まだ決めきれないが、いちばんそれらしいデッキ
+            else:
+                parts.append("自分は判別中…")
         self.lbl_auto.config(text="🤖 " + "／".join(parts))
         self.root.after(30, self.fit_window)
 
@@ -5302,6 +5330,7 @@ class App:
                     self.rec_novideo = len(m) > 3 and m[3]
                     self.opp_auto = None
                     self.auto_v = {"opp": None, "me": None}
+                    self.auto_g = {"opp": None, "me": None}
                     self.show_auto()
                     self.btn_rec.config(text="■ 録画を止める（F8）")
                     self.sub.config(text="手動で録画中（F8 で止める）" if m[2] else
@@ -5348,7 +5377,7 @@ class App:
                     self.root.after(100, lambda lab=lab: self.status.config(
                         text=self.status.cget("text") + f"　{lab}", fg="#8ef0a0"))
                 elif k == "autodeck":
-                    self.on_autodeck(m[1], m[2])
+                    self.on_autodeck(m[1], m[2], m[4] if len(m) > 4 else None)
                 elif k == "paused":
                     self.v_paused.set(True)
                     self.root.after(6100, lambda: self.sub.config(text="1試合録ったので停止しました（「見張りを休む」を外すと再開）"))
